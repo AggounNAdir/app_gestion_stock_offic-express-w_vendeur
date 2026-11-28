@@ -22,7 +22,7 @@ async function startServer() {
         if (!origin || CORS_ORIGINS.includes(origin) || !isProd) {
           cb(null, true);
         } else {
-          cb(null, true);
+          cb(new Error('Origine non autorisée par CORS'));
         }
       },
       credentials: true,
