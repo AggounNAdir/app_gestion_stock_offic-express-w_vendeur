@@ -11,6 +11,13 @@ import {
   resoudrePrix,
   verifierPlafondCredit,
 } from '../pricing.ts';
+import {
+  determinerPrixLigne,
+  refusDePrix,
+  tracerControlesPrix,
+  tracerRefusPrix,
+} from '../prixLigne.ts';
+import type { ControleLigne } from '../prixLigne.ts';
 import type {
   BackupSnapshot,
   BonVente,
@@ -438,6 +445,7 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
   let totalHT = 0;
   let totalTVA = 0;
   let brutTTC = 0;
+  const controles: ControleLigne[] = [];
   const preparedNew: {
     prod: (typeof store.produits)[number];
     qte: number;
@@ -458,10 +466,17 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
     }
     const qte = Number(l.quantite || 0);
     if (qte <= 0) continue;
-    const pu =
-      Number(l.prix_unitaire || 0) > 0
-        ? Number(l.prix_unitaire)
-        : resoudrePrix(prod.id, { clientId: newClientId, quantite: qte }).prix;
+    // Prix : tarif calculé par le serveur ; le prix envoyé est tracé s'il diverge.
+    const ctrl = determinerPrixLigne({
+      produitId: prod.id,
+      clientId: newClientId,
+      quantite: qte,
+      niveau: l.niveau_prix,
+      prixEnvoye: l.prix_unitaire,
+      prixPrecedent: bon.lignes.find((x) => x.produit_id === prod.id)?.prix_unitaire,
+    });
+    controles.push({ designation: prod.designation, r: ctrl });
+    const pu = ctrl.prix;
     const lineRemise = Math.max(0, Number(l.remise || 0));
     const ht = Math.max(0, Number((qte * pu - lineRemise).toFixed(2)));
     const tvaTaux = Number(prod.tva || 0);
@@ -481,6 +496,19 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
       tvaTaux,
       tva,
     });
+  }
+
+  const refusPrix = refusDePrix(controles);
+  if (refusPrix) {
+    tracerRefusPrix(controles, {
+      utilisateur: req.adminUser!.nom_complet,
+      cibleType: 'bon_vente',
+      cibleId: bon.id,
+      reference: bon.numero,
+      client: newClient.nom,
+    });
+    res.status(409).json({ detail: refusPrix, code: 'PRIX_SOUS_MARGE' });
+    return;
   }
 
   const brutHT = Number(totalHT.toFixed(2));
@@ -614,6 +642,14 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
   }
   bon.observations = b.observations ?? bon.observations;
   bon.statut = 'Validé';
+
+  tracerControlesPrix(controles, {
+    utilisateur: req.adminUser!.nom_complet,
+    cibleType: 'bon_vente',
+    cibleId: bon.id,
+    reference: bon.numero,
+    client: newClient.nom,
+  });
 
   ajouterAudit({
     action: creditCheck.force_applique
@@ -3105,7 +3141,10 @@ function buildDevisLignesEtTotaux(
   remiseTypeIn: string | undefined,
   remiseValIn: number | undefined,
   remiseFixeIn: number | undefined,
-  devisId: number
+  devisId: number,
+  utilisateur: string,
+  reference: string,
+  lignesPrecedentes: { produit_id: number; prix_unitaire: number }[] = []
 ):
   | {
       errorStatus: number;
@@ -3129,6 +3168,7 @@ function buildDevisLignesEtTotaux(
   }
 
   const lignes: LigneDevis[] = [];
+  const controles: ControleLigne[] = [];
   let sumHT = 0;
   let sumTVA = 0;
   let brutTTC = 0;
@@ -3148,15 +3188,18 @@ function buildDevisLignesEtTotaux(
         errorDetail: `Quantité invalide pour ${prod.designation}.`,
       };
     }
-    const resolved = resoudrePrix(prod.id, {
+    // Prix : tarif calculé par le serveur ; le prix envoyé est tracé s'il diverge.
+    const ctrl = determinerPrixLigne({
+      produitId: prod.id,
       clientId,
       quantite: qte,
       niveau: l.niveau_prix,
+      prixEnvoye: l.prix_unitaire,
+      prixPrecedent: lignesPrecedentes.find((x) => x.produit_id === prod.id)
+        ?.prix_unitaire,
     });
-    const pu =
-      Number(l.prix_unitaire || 0) > 0
-        ? Number(l.prix_unitaire)
-        : resolved.prix;
+    controles.push({ designation: prod.designation, r: ctrl });
+    const pu = ctrl.prix;
     const lineRemise = Math.max(0, Number(l.remise || 0));
     const tot = Math.max(0, Number((qte * pu - lineRemise).toFixed(2)));
     const tvaTaux =
@@ -3178,7 +3221,7 @@ function buildDevisLignesEtTotaux(
       quantite: qte,
       prix_unitaire: Number(pu.toFixed(2)),
       remise: lineRemise,
-      niveau_prix: l.niveau_prix || resolved.niveau,
+      niveau_prix: l.niveau_prix || ctrl.niveau,
       total: tot,
       total_ht: ht,
       tva_taux: tvaTaux,
@@ -3186,6 +3229,27 @@ function buildDevisLignesEtTotaux(
       total_ttc: tot,
     });
   }
+
+  const clientDevis = store.clients.find((c) => c.id === clientId);
+  const refusPrix = refusDePrix(controles);
+  const refDevis = reference;
+  if (refusPrix) {
+    tracerRefusPrix(controles, {
+      utilisateur,
+      cibleType: 'devis',
+      cibleId: null,
+      reference: refDevis,
+      client: clientDevis?.nom,
+    });
+    return { errorStatus: 409, errorDetail: refusPrix };
+  }
+  tracerControlesPrix(controles, {
+    utilisateur,
+    cibleType: 'devis',
+    cibleId: devisId,
+    reference: refDevis,
+    client: clientDevis?.nom,
+  });
 
   let remiseType: 'aucune' | 'montant' | 'pourcentage' =
     remiseTypeIn === 'pourcentage' || remiseTypeIn === 'montant'
@@ -3277,7 +3341,9 @@ bureauExtrasRouter.post('/devis', checkPage('devis'), (req: AdminReq, res) => {
     b.remise_type,
     b.remise_valeur,
     b.remise,
-    devisId
+    devisId,
+    req.adminUser!.nom_complet,
+    numero
   );
   if ('errorDetail' in built) {
     res.status(built.errorStatus).json({ detail: built.errorDetail });
@@ -3362,7 +3428,10 @@ bureauExtrasRouter.put('/devis/:id', checkPage('devis'), (req: AdminReq, res) =>
     b.remise_type !== undefined ? b.remise_type : dv.remise_type,
     b.remise_valeur !== undefined ? b.remise_valeur : dv.remise_valeur,
     b.remise !== undefined ? b.remise : undefined,
-    dv.id
+    dv.id,
+    req.adminUser!.nom_complet,
+    dv.numero,
+    dv.lignes
   );
   if ('errorDetail' in built) {
     res.status(built.errorStatus).json({ detail: built.errorDetail });

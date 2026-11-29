@@ -9,6 +9,13 @@ import {
   resoudrePrix,
   verifierPlafondCredit,
 } from '../pricing.ts';
+import {
+  determinerPrixLigne,
+  refusDePrix,
+  tracerControlesPrix,
+  tracerRefusPrix,
+} from '../prixLigne.ts';
+import type { ControleLigne } from '../prixLigne.ts';
 import type { ProfilEntreprise, Utilisateur } from '../store.ts';
 import { store } from '../store.ts';
 import { requireAdminUser } from './portalApi.ts';
@@ -932,6 +939,7 @@ bureauRouter.post(
     let totalHT = 0;
     let totalTVA = 0;
     let brutTTC = 0;
+    const controles: ControleLigne[] = [];
 
     for (const l of lignesIn) {
       const prod = store.produits.find((p) => p.id === Number(l.produit_id));
@@ -946,10 +954,16 @@ bureauRouter.post(
         res.status(400).json({ detail: 'Quantité doit être > 0.' });
         return;
       }
-      const pu =
-        Number(l.prix_unitaire || 0) > 0
-          ? Number(l.prix_unitaire)
-          : resoudrePrix(prod.id, { clientId, quantite: qte }).prix;
+      // Prix : tarif calculé par le serveur ; le prix envoyé est tracé s'il diverge.
+      const ctrl = determinerPrixLigne({
+        produitId: prod.id,
+        clientId,
+        quantite: qte,
+        niveau: l.niveau_prix,
+        prixEnvoye: l.prix_unitaire,
+      });
+      controles.push({ designation: prod.designation, r: ctrl });
+      const pu = ctrl.prix;
       const lineRemise = Math.max(0, Number(l.remise || 0));
       const ht = Math.max(0, Number((qte * pu - lineRemise).toFixed(2)));
       const tvaTaux = Number(prod.tva || 0);
@@ -970,6 +984,19 @@ bureauRouter.post(
         tvaTaux,
         tva,
       });
+    }
+
+    const refusPrix = refusDePrix(controles);
+    if (refusPrix) {
+      tracerRefusPrix(controles, {
+        utilisateur: req.adminUser!.nom_complet,
+        cibleType: 'bon_vente',
+        cibleId: null,
+        reference: numero,
+        client: client.nom,
+      });
+      res.status(409).json({ detail: refusPrix, code: 'PRIX_SOUS_MARGE' });
+      return;
     }
 
     const brutHT = Number(totalHT.toFixed(2));
@@ -1104,6 +1131,14 @@ bureauRouter.post(
       lignes,
     };
     store.bons_vente.push(bon);
+
+    tracerControlesPrix(controles, {
+      utilisateur: req.adminUser!.nom_complet,
+      cibleType: 'bon_vente',
+      cibleId: bon.id,
+      reference: bon.numero,
+      client: client.nom,
+    });
 
     if (b.pos_comptoir) {
       ajouterAudit({
