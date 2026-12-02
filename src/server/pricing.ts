@@ -206,6 +206,8 @@ export { prochainNumero } from './numerotation.ts';
 
 export function enregistrerMouvementStock(params: {
   produit_id: number;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   type_mouvement: string;
   stock_avant: number;
   stock_apres: number;
@@ -223,11 +225,17 @@ export function enregistrerMouvementStock(params: {
   if (Math.abs(quantite) < 1e-9) return;
   const cout = Number(params.cout_unitaire || 0);
   const nowTs = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const depotRes =
+    params.depot_id != null
+      ? store.depots.find((d) => d.id === Number(params.depot_id))
+      : store.depots.find((d) => d.est_principal === 1 && d.actif === 1) || store.depots[0];
   store.mouvements_stock.push({
     id: store.nextId('mouvements_stock'),
     date_mouvement: nowTs,
     date_document: params.date_document || nowTs.slice(0, 10),
     produit_id: params.produit_id,
+    depot_id: depotRes?.id ?? params.depot_id ?? null,
+    depot_nom: params.depot_nom ?? depotRes?.nom ?? null,
     type_mouvement: params.type_mouvement,
     quantite,
     stock_avant: Number(params.stock_avant.toFixed(6)),

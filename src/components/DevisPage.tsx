@@ -183,6 +183,10 @@ export function DevisPage({
   const [convertVerse, setConvertVerse] = useState<string>('0');
   const [convertMode, setConvertMode] = useState<string>('Espèces');
   const [convertForcerPlafond, setConvertForcerPlafond] = useState(false);
+  const [convertDepotId, setConvertDepotId] = useState<number>(0);
+  const [convertCaisseId, setConvertCaisseId] = useState<number>(0);
+  const [depots, setDepots] = useState<any[]>([]);
+  const [caisses, setCaisses] = useState<any[]>([]);
   const [converting, setConverting] = useState(false);
 
   // Preview / Print modal state
@@ -192,7 +196,7 @@ export function DevisPage({
     setLoading(true);
     setError(null);
     try {
-      const [dv, cl, pr, vd, profRes] = await Promise.all([
+      const [dv, cl, pr, vd, profRes, deps, caiss] = await Promise.all([
         apiFetch<DevisRow[]>('/api/bureau/devis', { token }),
         apiFetch<any[]>('/api/bureau/clients', { token }).catch(() => []),
         apiFetch<any[]>('/api/bureau/produits', { token }).catch(() => []),
@@ -201,12 +205,16 @@ export function DevisPage({
           '/api/bureau/profil-document/devis',
           { token }
         ).catch(() => ({ profil: null })),
+        apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
+        apiFetch<any[]>('/api/bureau/caisses', { token }).catch(() => []),
       ]);
       setDevisList(dv);
       setClients(cl);
       setProduits(pr);
       setVendeurs(vd);
       setProfilDoc(profRes?.profil || null);
+      setDepots((Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1));
+      setCaisses((Array.isArray(caiss) ? caiss : []).filter((c) => c.actif === 1));
     } catch (e: any) {
       setError(e.message || 'Erreur lors du chargement des devis.');
     } finally {
@@ -430,6 +438,10 @@ export function DevisPage({
   };
 
   const openConvertModal = (dv: DevisRow) => {
+    const defDep = depots.find((d) => d.est_principal === 1) || depots[0];
+    const defCaiss = caisses.find((c) => c.est_defaut === 1) || caisses[0];
+    setConvertDepotId(defDep?.id || 0);
+    setConvertCaisseId(defCaiss?.id || 0);
     setConvertTarget(dv);
     setConvertDateBon(new Date().toISOString().slice(0, 10));
     setConvertVerse('0');
@@ -454,6 +466,8 @@ export function DevisPage({
           date_bon: convertDateBon,
           montant_verse: Number(convertVerse || 0),
           mode_reglement: convertMode,
+          depot_id: convertDepotId || undefined,
+          caisse_id: convertCaisseId || undefined,
           forcer_plafond: convertForcerPlafond,
         }),
       });
@@ -1360,6 +1374,38 @@ export function DevisPage({
                     <option value="À terme">À terme</option>
                   </select>
                 </div>
+                {depots.length > 0 && (
+                  <div className="form-field">
+                    <label>Dépôt de sortie stock</label>
+                    <select
+                      className="select"
+                      value={convertDepotId}
+                      onChange={(e) => setConvertDepotId(Number(e.target.value))}
+                    >
+                      {depots.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {caisses.length > 0 && (
+                  <div className="form-field">
+                    <label>Caisse d&apos;encaissement</label>
+                    <select
+                      className="select"
+                      value={convertCaisseId}
+                      onChange={(e) => setConvertCaisseId(Number(e.target.value))}
+                    >
+                      {caisses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nom} ({c.code}){c.est_defaut === 1 ? ' ★' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
               <div className="form-field" style={{ marginBottom: 12 }}>
                 <label>

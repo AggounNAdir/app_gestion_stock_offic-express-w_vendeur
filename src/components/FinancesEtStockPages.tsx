@@ -29,6 +29,7 @@ export function VersementsPage({ token }: { token: string }) {
     date_vers: new Date().toISOString().slice(0, 10),
     montant: '',
     mode: 'Espèces',
+    caisse_id: 0,
     reference: '',
     observations: '',
   });
@@ -39,6 +40,7 @@ export function VersementsPage({ token }: { token: string }) {
     date_vers: '',
     montant: '',
     mode: 'Espèces',
+    caisse_id: 0,
     reference: '',
     observations: '',
   });
@@ -48,7 +50,19 @@ export function VersementsPage({ token }: { token: string }) {
     setLoading(true);
     setError(null);
     try {
-      setData(await apiFetch('/api/bureau/versements-unifies', { token }));
+      const res = await apiFetch<any>('/api/bureau/versements-unifies', { token });
+      setData(res);
+      const caissList: any[] = Array.isArray(res?.referentiels?.caisses)
+        ? res.referentiels.caisses.filter((c: any) => c.actif === 1)
+        : [];
+      const defCaisse = caissList.find((c: any) => c.est_defaut === 1) || caissList[0];
+      if (defCaisse) {
+        setForm((prev) =>
+          caissList.some((c: any) => c.id === prev.caisse_id)
+            ? prev
+            : { ...prev, caisse_id: defCaisse.id }
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur chargement versements');
     } finally {
@@ -65,7 +79,11 @@ export function VersementsPage({ token }: { token: string }) {
     fournisseurs: [],
     prospects: [],
     vendeurs: [],
+    caisses: [],
   };
+  const caissesActives: any[] = Array.isArray(referentiels.caisses)
+    ? referentiels.caisses.filter((c: any) => c.actif === 1)
+    : [];
 
   const tiersOptions =
     form.type === 'client'
@@ -116,6 +134,7 @@ export function VersementsPage({ token }: { token: string }) {
         body: JSON.stringify({
           ...form,
           montant: Number(form.montant),
+          caisse_id: form.caisse_id || undefined,
         }),
       });
       setForm({ ...form, montant: '', reference: '', observations: '' });
@@ -138,6 +157,7 @@ export function VersementsPage({ token }: { token: string }) {
           date_vers: editForm.date_vers,
           montant: Number(editForm.montant),
           mode: editForm.mode,
+          caisse_id: editForm.caisse_id || undefined,
           reference: editForm.reference,
           observations: editForm.observations,
         }),
@@ -250,6 +270,21 @@ export function VersementsPage({ token }: { token: string }) {
             <option value="Carte">Carte / TPE</option>
           </select>
 
+          {caissesActives.length > 0 && (
+            <select
+              className="select"
+              value={form.caisse_id}
+              onChange={(e) => setForm({ ...form, caisse_id: Number(e.target.value) })}
+              title="Caisse d'affectation"
+            >
+              {caissesActives.map((c: any) => (
+                <option key={c.id} value={c.id}>
+                  💰 {c.nom} ({c.code})
+                </option>
+              ))}
+            </select>
+          )}
+
           <input
             className="input"
             style={{ width: 140 }}
@@ -348,7 +383,14 @@ export function VersementsPage({ token }: { token: string }) {
                     <span className={`badge ${v._badge}`}>{v._label}</span>
                   </td>
                   <td style={{ fontWeight: 600 }}>{v.tiers_nom}</td>
-                  <td>{v.mode}</td>
+                  <td>
+                    {v.mode}
+                    {v.caisse_nom && (
+                      <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                        💰 {v.caisse_nom}
+                      </div>
+                    )}
+                  </td>
                   <td style={{ fontWeight: 700, color: 'var(--green)' }}>{fmtDA(v.montant)}</td>
                   <td>{v.reference || '—'}</td>
                   <td>
@@ -375,6 +417,7 @@ export function VersementsPage({ token }: { token: string }) {
                             date_vers: v.date_vers || '',
                             montant: String(v.montant || ''),
                             mode: v.mode || 'Espèces',
+                            caisse_id: Number(v.caisse_id || form.caisse_id || 0),
                             reference: v.reference || '',
                             observations: v.observations || '',
                           });
@@ -466,6 +509,9 @@ export function VersementsPage({ token }: { token: string }) {
               <div>Catégorie : <strong>{detailItem._label}</strong></div>
               <div>Tiers : <strong>{detailItem.tiers_nom}</strong></div>
               <div>Mode de règlement : <strong>{detailItem.mode}</strong></div>
+              {detailItem.caisse_nom && (
+                <div>Caisse : <strong>{detailItem.caisse_nom}</strong></div>
+              )}
               <div>Montant encaissé : <strong style={{ color: 'var(--green)', fontSize: 16 }}>{fmtDA(detailItem.montant)}</strong></div>
               <div>Référence : {detailItem.reference || '—'}</div>
               <div>Observations : {detailItem.observations || '—'}</div>
@@ -518,6 +564,22 @@ export function VersementsPage({ token }: { token: string }) {
                   <option value="Carte">Carte / TPE</option>
                 </select>
               </div>
+              {caissesActives.length > 0 && (
+                <div className="form-field">
+                  <label>Caisse</label>
+                  <select
+                    className="select"
+                    value={editForm.caisse_id}
+                    onChange={(e) => setEditForm({ ...editForm, caisse_id: Number(e.target.value) })}
+                  >
+                    {caissesActives.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nom} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="form-field">
                 <label>Référence</label>
                 <input
@@ -931,6 +993,8 @@ export function MouvementsStockPage({
 }) {
   const [rows, setRows] = useState<any[]>([]);
   const [produits, setProduits] = useState<any[]>([]);
+  const [depots, setDepots] = useState<any[]>([]);
+  const [depotFilter, setDepotFilter] = useState('0');
   const [typeFilter, setTypeFilter] = useState('Tous');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -943,6 +1007,7 @@ export function MouvementsStockPage({
   // Ajustement stock modal
   const [showAjustModal, setShowAjustModal] = useState(false);
   const [ajustProdId, setAjustProdId] = useState<number>(0);
+  const [ajustDepotId, setAjustDepotId] = useState<number>(0);
   const [ajustVal, setAjustVal] = useState('');
   const [ajustMotif, setAjustMotif] = useState('Inventaire physique');
 
@@ -952,21 +1017,38 @@ export function MouvementsStockPage({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [loadingCoh, setLoadingCoh] = useState(false);
 
+  const getStockInDepot = (p: any, depId: number): number => {
+    if (!p) return 0;
+    if (depId && Array.isArray(p.stocks_par_depot) && p.stocks_par_depot.length > 0) {
+      const entry = p.stocks_par_depot.find((s: any) => Number(s.depot_id) === Number(depId));
+      return entry ? Number(entry.quantite || 0) : 0;
+    }
+    return Number(p.stock_actuel || 0);
+  };
+
   const load = async () => {
     setError(null);
     try {
       const url = mvtProdFilter
         ? `/api/bureau/mouvements-stock?produit_id=${mvtProdFilter}`
         : '/api/bureau/mouvements-stock';
-      const [mvts, prods] = await Promise.all([
+      const [mvts, prods, deps] = await Promise.all([
         apiFetch<any[]>(url, { token }),
         apiFetch<any[]>('/api/bureau/produits', { token }),
+        apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
       ]);
       setRows(mvts);
       setProduits(prods);
+      const actifsDeps = (Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1);
+      setDepots(actifsDeps);
+      const defDep = actifsDeps.find((d) => d.est_principal === 1) || actifsDeps[0];
+      const depIdToUse = ajustDepotId && actifsDeps.some((d) => d.id === ajustDepotId)
+        ? ajustDepotId
+        : (defDep?.id || 0);
+      if (depIdToUse && !ajustDepotId) setAjustDepotId(depIdToUse);
       if (!ajustProdId && prods[0]) {
         setAjustProdId(prods[0].id);
-        setAjustVal(String(prods[0].stock_actuel));
+        setAjustVal(String(getStockInDepot(prods[0], depIdToUse)));
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur chargement mouvements');
@@ -982,6 +1064,7 @@ export function MouvementsStockPage({
 
   const filtered = rows
     .filter((m) => typeFilter === 'Tous' || m.type_mouvement === typeFilter)
+    .filter((m) => depotFilter === '0' || Number(m.depot_id || 0) === Number(depotFilter))
     .filter(
       (m) =>
         !search ||
@@ -1030,7 +1113,11 @@ export function MouvementsStockPage({
       await apiFetch(`/api/bureau/produits/${ajustProdId}/ajuster-stock`, {
         method: 'POST',
         token,
-        body: JSON.stringify({ nouveau_stock: Number(ajustVal), motif: ajustMotif }),
+        body: JSON.stringify({
+          nouveau_stock: Number(ajustVal),
+          motif: ajustMotif,
+          depot_id: ajustDepotId || undefined,
+        }),
       });
       setShowAjustModal(false);
       setMessage('Ajustement de stock enregistré.');
@@ -1076,9 +1163,12 @@ export function MouvementsStockPage({
             className="btn btn-orange"
             onClick={() => {
               const p = produits.find((x) => x.id === ajustProdId) || produits[0];
+              const defDep = depots.find((d) => d.est_principal === 1) || depots[0];
+              const depToUse = ajustDepotId || defDep?.id || 0;
+              if (depToUse && !ajustDepotId) setAjustDepotId(depToUse);
               if (p) {
                 setAjustProdId(p.id);
-                setAjustVal(String(p.stock_actuel));
+                setAjustVal(String(getStockInDepot(p, depToUse)));
               }
               setShowAjustModal(true);
             }}
@@ -1126,6 +1216,23 @@ export function MouvementsStockPage({
             </option>
           ))}
         </select>
+        {depots.length > 0 && (
+          <select
+            className="select"
+            value={depotFilter}
+            onChange={(e) => {
+              setDepotFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="0">Tous les dépôts</option>
+            {depots.map((d) => (
+              <option key={d.id} value={String(d.id)}>
+                🏭 {d.nom} ({d.code})
+              </option>
+            ))}
+          </select>
+        )}
         <span style={{ color: 'var(--muted)' }}>
           {filtered.length} mouvement(s) — Page {currentPage}/{totalPages}
         </span>
@@ -1137,6 +1244,7 @@ export function MouvementsStockPage({
             <tr>
               <th>Horodatage</th>
               <th>Produit</th>
+              <th>Dépôt</th>
               <th>Type</th>
               <th>Quantité</th>
               <th>Avant</th>
@@ -1152,6 +1260,7 @@ export function MouvementsStockPage({
               <tr key={m.id}>
                 <td>{m.date_mouvement}</td>
                 <td style={{ fontWeight: 600 }}>{m.produit_designation}</td>
+                <td style={{ fontSize: 12, color: 'var(--muted)' }}>{m.depot_nom || '—'}</td>
                 <td>
                   <span className="badge badge-blue">{m.type_mouvement}</span>
                 </td>
@@ -1207,6 +1316,7 @@ export function MouvementsStockPage({
             <h3 style={{ marginTop: 0 }}>👁 Détail Mouvement #{detailMvt.id}</h3>
             <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
               <div>Produit : <strong>{detailMvt.produit_designation} ({detailMvt.produit_code})</strong></div>
+              <div>Dépôt : <strong>{detailMvt.depot_nom || 'Principal'}</strong></div>
               <div>Date : {detailMvt.date_mouvement}</div>
               <div>Type : <span className="badge badge-blue">{detailMvt.type_mouvement}</span></div>
               <div>Variation : <strong>{detailMvt.quantite >= 0 ? `+${detailMvt.quantite}` : detailMvt.quantite} pcs</strong></div>
@@ -1230,6 +1340,27 @@ export function MouvementsStockPage({
           <div className="modal-panel" style={{ maxWidth: 460 }}>
             <h3 style={{ marginTop: 0 }}>⚙ Nouvel Ajustement de Stock</h3>
             <form onSubmit={submitAjustement} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {depots.length > 0 && (
+                <div className="form-field">
+                  <label>Dépôt concerné</label>
+                  <select
+                    className="select"
+                    value={ajustDepotId}
+                    onChange={(e) => {
+                      const nextDep = Number(e.target.value);
+                      setAjustDepotId(nextDep);
+                      const pr = produits.find((x) => x.id === ajustProdId);
+                      if (pr) setAjustVal(String(getStockInDepot(pr, nextDep)));
+                    }}
+                  >
+                    {depots.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="form-field">
                 <label>Produit</label>
                 <select
@@ -1239,12 +1370,12 @@ export function MouvementsStockPage({
                     const id = Number(e.target.value);
                     setAjustProdId(id);
                     const pr = produits.find((x) => x.id === id);
-                    if (pr) setAjustVal(String(pr.stock_actuel));
+                    if (pr) setAjustVal(String(getStockInDepot(pr, ajustDepotId)));
                   }}
                 >
                   {produits.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.designation} (Actuel: {p.stock_actuel} pcs)
+                      {p.designation} (Dépôt: {getStockInDepot(p, ajustDepotId)} pcs)
                     </option>
                   ))}
                 </select>

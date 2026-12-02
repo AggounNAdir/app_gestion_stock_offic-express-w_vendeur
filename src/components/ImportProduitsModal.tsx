@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { apiFetch, fmtDA } from '../api.ts';
 
@@ -205,9 +205,22 @@ export function ImportProduitsModal({
   const [mode, setMode] = useState<'ignorer_doublons' | 'mettre_a_jour'>(
     'ignorer_doublons'
   );
+  const [depots, setDepots] = useState<any[]>([]);
+  const [depotId, setDepotId] = useState<number>(0);
   const [parseErr, setParseErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<any | null>(null);
+
+  useEffect(() => {
+    apiFetch<any[]>('/api/bureau/depots', { token })
+      .then((list) => {
+        const actifs = Array.isArray(list) ? list.filter((d) => d.actif === 1) : [];
+        setDepots(actifs);
+        const princ = actifs.find((d) => d.est_principal === 1) || actifs[0];
+        if (princ) setDepotId(princ.id);
+      })
+      .catch(() => setDepots([]));
+  }, [token]);
 
   const downloadTemplateXlsx = () => {
     const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...TEMPLATE_SAMPLE]);
@@ -279,7 +292,7 @@ export function ImportProduitsModal({
       const res = await apiFetch<any>('/api/bureau/produits/importer', {
         method: 'POST',
         token,
-        body: JSON.stringify({ rows, mode }),
+        body: JSON.stringify({ rows, mode, depot_id: depotId || undefined }),
       });
       setResult(res);
       onImported(
@@ -365,7 +378,7 @@ export function ImportProduitsModal({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 240px',
+            gridTemplateColumns: depots.length > 0 ? '1fr 220px 210px' : '1fr 240px',
             gap: 10,
             marginBottom: 12,
           }}
@@ -398,6 +411,23 @@ export function ImportProduitsModal({
               <option value="mettre_a_jour">Mettre à jour les existants</option>
             </select>
           </div>
+
+          {depots.length > 0 && (
+            <div className="form-field">
+              <label>Dépôt du stock initial</label>
+              <select
+                className="select"
+                value={depotId}
+                onChange={(e) => setDepotId(Number(e.target.value))}
+              >
+                {depots.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {parseErr && <div className="alert-box alert-error">{parseErr}</div>}

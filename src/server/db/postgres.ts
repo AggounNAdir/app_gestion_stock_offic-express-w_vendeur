@@ -34,6 +34,13 @@ import type {
   VersementFournisseur,
   VersementProspect,
   VersementVendeur,
+  Depot,
+  StockDepot,
+  TransfertDepot,
+  Caisse,
+  SessionCaisse,
+  MouvementCaisse,
+  TransfertCaisse,
 } from '../store.ts';
 
 let pool: Pool | null = null;
@@ -51,6 +58,7 @@ const TABLES_NUMEROTEES = [
   'versements_clients', 'versements_fournisseurs', 'versements_prospects', 'versements_vendeurs',
   'commandes_clients', 'commandes_prospects', 'bons_chargement', 'dechargements_camion',
   'retours_vente', 'retours_achat', 'retours_vendeur',
+  'transferts_depots', 'sessions_caisse', 'transferts_caisse',
 ] as const;
 
 async function creerIndexUniquesNumeros(): Promise<void> {
@@ -544,6 +552,134 @@ ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS montant_recu DOUBLE PRECISION DE
 ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS rendu_monnaie DOUBLE PRECISION DEFAULT 0;
 ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS mode_reglement TEXT;
 ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS caissier_nom TEXT;
+ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS caisse_id INTEGER;
+ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS caisse_nom TEXT;
+ALTER TABLE bons_vente ADD COLUMN IF NOT EXISTS session_caisse_id INTEGER;
+
+ALTER TABLE bons_achat ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE bons_achat ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE bons_chargement ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE bons_chargement ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE dechargements_camion ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE dechargements_camion ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE retours_achat ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE retours_achat ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE retours_vendeur ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE retours_vendeur ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE mouvements_stock ADD COLUMN IF NOT EXISTS depot_id INTEGER;
+ALTER TABLE mouvements_stock ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+
+ALTER TABLE versements_clients ADD COLUMN IF NOT EXISTS caisse_id INTEGER;
+ALTER TABLE versements_clients ADD COLUMN IF NOT EXISTS caisse_nom TEXT;
+ALTER TABLE versements_fournisseurs ADD COLUMN IF NOT EXISTS caisse_id INTEGER;
+ALTER TABLE versements_fournisseurs ADD COLUMN IF NOT EXISTS caisse_nom TEXT;
+ALTER TABLE versements_prospects ADD COLUMN IF NOT EXISTS caisse_id INTEGER;
+ALTER TABLE versements_prospects ADD COLUMN IF NOT EXISTS caisse_nom TEXT;
+ALTER TABLE versements_vendeurs ADD COLUMN IF NOT EXISTS caisse_id INTEGER;
+ALTER TABLE versements_vendeurs ADD COLUMN IF NOT EXISTS caisse_nom TEXT;
+
+CREATE TABLE IF NOT EXISTS depots (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL,
+  nom TEXT NOT NULL,
+  adresse TEXT,
+  responsable TEXT,
+  tel TEXT,
+  est_principal INTEGER NOT NULL DEFAULT 0,
+  actif INTEGER NOT NULL DEFAULT 1,
+  date_creation TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stock_depots (
+  id INTEGER PRIMARY KEY,
+  produit_id INTEGER NOT NULL,
+  depot_id INTEGER NOT NULL,
+  quantite DOUBLE PRECISION NOT NULL DEFAULT 0,
+  stock_min DOUBLE PRECISION DEFAULT 0,
+  date_maj TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transferts_depots (
+  id INTEGER PRIMARY KEY,
+  numero TEXT NOT NULL,
+  date_transfert TEXT NOT NULL,
+  depot_source_id INTEGER NOT NULL,
+  depot_dest_id INTEGER NOT NULL,
+  statut TEXT NOT NULL,
+  observations TEXT,
+  cree_par TEXT NOT NULL,
+  date_creation TEXT NOT NULL,
+  lignes JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS caisses (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL,
+  nom TEXT NOT NULL,
+  type_caisse TEXT NOT NULL,
+  depot_id INTEGER,
+  solde_initial DOUBLE PRECISION NOT NULL DEFAULT 0,
+  solde_actuel DOUBLE PRECISION NOT NULL DEFAULT 0,
+  est_defaut INTEGER NOT NULL DEFAULT 0,
+  actif INTEGER NOT NULL DEFAULT 1,
+  date_creation TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions_caisse (
+  id INTEGER PRIMARY KEY,
+  numero TEXT NOT NULL,
+  caisse_id INTEGER NOT NULL,
+  utilisateur TEXT NOT NULL,
+  date_ouverture TEXT NOT NULL,
+  date_fermeture TEXT,
+  fond_initial DOUBLE PRECISION NOT NULL DEFAULT 0,
+  total_entrees DOUBLE PRECISION NOT NULL DEFAULT 0,
+  total_sorties DOUBLE PRECISION NOT NULL DEFAULT 0,
+  solde_theorique DOUBLE PRECISION NOT NULL DEFAULT 0,
+  montant_comptage DOUBLE PRECISION,
+  ecart DOUBLE PRECISION,
+  statut TEXT NOT NULL,
+  notes_ouverture TEXT,
+  notes_fermeture TEXT,
+  cloture_par TEXT
+);
+
+CREATE TABLE IF NOT EXISTS mouvements_caisse (
+  id INTEGER PRIMARY KEY,
+  date_mouvement TEXT NOT NULL,
+  caisse_id INTEGER NOT NULL,
+  session_caisse_id INTEGER,
+  sens TEXT NOT NULL,
+  type_operation TEXT NOT NULL,
+  montant DOUBLE PRECISION NOT NULL,
+  solde_avant DOUBLE PRECISION NOT NULL,
+  solde_apres DOUBLE PRECISION NOT NULL,
+  mode TEXT NOT NULL,
+  document_type TEXT,
+  document_id INTEGER,
+  document_numero TEXT,
+  tiers_nom TEXT,
+  motif TEXT,
+  utilisateur TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transferts_caisse (
+  id INTEGER PRIMARY KEY,
+  numero TEXT NOT NULL,
+  date_transfert TEXT NOT NULL,
+  caisse_source_id INTEGER NOT NULL,
+  caisse_dest_id INTEGER NOT NULL,
+  montant DOUBLE PRECISION NOT NULL,
+  mode TEXT NOT NULL,
+  reference TEXT,
+  observations TEXT,
+  utilisateur TEXT NOT NULL,
+  date_creation TEXT NOT NULL
+);
 `;
 
 async function replaceTableRows(
@@ -674,6 +810,7 @@ function buildTableData(): Record<
         'montant_recu', 'rendu_monnaie', 'mode_reglement', 'caissier_nom',
         'reste_payer', 'statut', 'date_echeance', 'observations', 'signature_bl',
         'signataire_nom', 'date_signature',
+        'depot_id', 'depot_nom', 'caisse_id', 'caisse_nom', 'session_caisse_id',
       ],
       rows: store.bons_vente.map((b) => [
         b.id, b.numero, b.date_bon, b.client_id, b.prospect_id ?? null,
@@ -683,6 +820,8 @@ function buildTableData(): Record<
         b.rendu_monnaie ?? null, b.mode_reglement ?? null, b.caissier_nom ?? null,
         b.reste_payer, b.statut, b.date_echeance ?? null, b.observations ?? null,
         b.signature_bl ?? null, b.signataire_nom ?? null, b.date_signature ?? null,
+        b.depot_id ?? null, b.depot_nom ?? null, b.caisse_id ?? null,
+        b.caisse_nom ?? null, b.session_caisse_id ?? null,
       ]),
     },
     lignes_vente: {
@@ -700,11 +839,11 @@ function buildTableData(): Record<
     bons_achat: {
       columns: [
         'id', 'numero', 'date_bon', 'fournisseur_id', 'total', 'statut',
-        'observations',
+        'observations', 'depot_id', 'depot_nom',
       ],
       rows: store.bons_achat.map((b) => [
         b.id, b.numero, b.date_bon, b.fournisseur_id, b.total, b.statut,
-        b.observations ?? null,
+        b.observations ?? null, b.depot_id ?? null, b.depot_nom ?? null,
       ]),
     },
     lignes_achat: {
@@ -748,42 +887,47 @@ function buildTableData(): Record<
     versements_clients: {
       columns: [
         'id', 'numero', 'date_vers', 'client_id', 'vendeur_id', 'montant',
-        'mode', 'reference', 'observations',
+        'mode', 'reference', 'observations', 'caisse_id', 'caisse_nom',
       ],
       rows: store.versements_clients.map((v) => [
         v.id, v.numero, v.date_vers, v.client_id, v.vendeur_id ?? null,
         v.montant, v.mode, v.reference ?? null, v.observations ?? null,
+        v.caisse_id ?? null, v.caisse_nom ?? null,
       ]),
     },
     versements_fournisseurs: {
       columns: [
         'id', 'numero', 'date_vers', 'fournisseur_id', 'montant', 'mode',
-        'reference', 'observations',
+        'reference', 'observations', 'caisse_id', 'caisse_nom',
       ],
       rows: store.versements_fournisseurs.map((v) => [
         v.id, v.numero, v.date_vers, v.fournisseur_id, v.montant, v.mode,
         v.reference ?? null, v.observations ?? null,
+        v.caisse_id ?? null, v.caisse_nom ?? null,
       ]),
     },
     versements_prospects: {
       columns: [
         'id', 'numero', 'date_vers', 'prospect_id', 'vendeur_id', 'montant',
-        'mode', 'reference',
+        'mode', 'reference', 'caisse_id', 'caisse_nom',
       ],
       rows: store.versements_prospects.map((v) => [
         v.id, v.numero, v.date_vers, v.prospect_id, v.vendeur_id ?? null,
         v.montant, v.mode, v.reference ?? null,
+        v.caisse_id ?? null, v.caisse_nom ?? null,
       ]),
     },
     versements_vendeurs: {
       columns: [
         'id', 'numero', 'date_vers', 'vendeur_id', 'montant', 'mode',
         'reference', 'observations', 'statut', 'cree_par', 'date_creation',
+        'caisse_id', 'caisse_nom',
       ],
       rows: store.versements_vendeurs.map((v) => [
         v.id, v.numero, v.date_vers, v.vendeur_id, v.montant, v.mode,
         v.reference ?? null, v.observations ?? null, v.statut,
         v.cree_par ?? null, v.date_creation,
+        v.caisse_id ?? null, v.caisse_nom ?? null,
       ]),
     },
     commandes_clients: {
@@ -830,58 +974,61 @@ function buildTableData(): Record<
     bons_chargement: {
       columns: [
         'id', 'numero', 'date_chargement', 'vendeur_id', 'statut',
-        'total_colis', 'total_pieces', 'observations', 'lignes',
+        'total_colis', 'total_pieces', 'observations', 'depot_id', 'depot_nom', 'lignes',
       ],
       rows: store.bons_chargement.map((b) => [
         b.id, b.numero, b.date_chargement, b.vendeur_id, b.statut,
         b.total_colis, b.total_pieces, b.observations ?? null,
+        b.depot_id ?? null, b.depot_nom ?? null,
         JSON.stringify(b.lignes || []),
       ]),
     },
     dechargements_camion: {
       columns: [
         'id', 'numero', 'date_dechargement', 'vendeur_id', 'statut',
-        'observations', 'motif_rejet', 'traite_par', 'lignes',
+        'observations', 'motif_rejet', 'traite_par', 'depot_id', 'depot_nom', 'lignes',
       ],
       rows: store.dechargements_camion.map((d) => [
         d.id, d.numero, d.date_dechargement, d.vendeur_id, d.statut,
         d.observations ?? null, d.motif_rejet ?? null, d.traite_par ?? null,
+        d.depot_id ?? null, d.depot_nom ?? null,
         JSON.stringify(d.lignes || []),
       ]),
     },
     retours_vente: {
       columns: [
         'id', 'numero', 'date_retour', 'bon_vente_id', 'client_id', 'total',
-        'motif', 'observations', 'statut', 'lignes',
+        'motif', 'observations', 'statut', 'depot_id', 'depot_nom', 'lignes',
       ],
       rows: store.retours_vente.map((r) => [
         r.id, r.numero, r.date_retour, r.bon_vente_id ?? null, r.client_id,
         r.total, r.motif ?? null, r.observations ?? null, r.statut,
+        r.depot_id ?? null, r.depot_nom ?? null,
         JSON.stringify(r.lignes || []),
       ]),
     },
     retours_achat: {
       columns: [
         'id', 'numero', 'date_retour', 'bon_achat_id', 'fournisseur_id',
-        'total', 'motif', 'observations', 'statut', 'lignes',
+        'total', 'motif', 'observations', 'statut', 'depot_id', 'depot_nom', 'lignes',
       ],
       rows: store.retours_achat.map((r) => [
         r.id, r.numero, r.date_retour, r.bon_achat_id ?? null,
         r.fournisseur_id, r.total, r.motif ?? null, r.observations ?? null,
-        r.statut, JSON.stringify(r.lignes || []),
+        r.statut, r.depot_id ?? null, r.depot_nom ?? null, JSON.stringify(r.lignes || []),
       ]),
     },
     retours_vendeur: {
       columns: [
         'id', 'numero', 'date_retour', 'vendeur_id', 'retourne_par', 'motif',
         'decision', 'imputation', 'statut', 'valeur_totale', 'observations',
-        'motif_rejet', 'traite_par', 'date_traitement', 'lignes',
+        'motif_rejet', 'traite_par', 'date_traitement', 'depot_id', 'depot_nom', 'lignes',
       ],
       rows: store.retours_vendeur.map((r) => [
         r.id, r.numero, r.date_retour, r.vendeur_id, r.retourne_par ?? null,
         r.motif, r.decision, r.imputation, r.statut, r.valeur_totale,
         r.observations ?? null, r.motif_rejet ?? null, r.traite_par ?? null,
-        r.date_traitement ?? null, JSON.stringify(r.lignes || []),
+        r.date_traitement ?? null, r.depot_id ?? null, r.depot_nom ?? null, JSON.stringify(r.lignes || []),
       ]),
     },
     prospects_clients: {
@@ -910,18 +1057,97 @@ function buildTableData(): Record<
     },
     mouvements_stock: {
       columns: [
-        'id', 'date_mouvement', 'date_document', 'produit_id', 'type_mouvement',
-        'quantite', 'stock_avant', 'stock_apres', 'cout_unitaire', 'valeur',
-        'pmp_apres', 'document_type', 'document_id', 'document_numero',
+        'id', 'date_mouvement', 'date_document', 'produit_id', 'depot_id', 'depot_nom',
+        'type_mouvement', 'quantite', 'stock_avant', 'stock_apres', 'cout_unitaire',
+        'valeur', 'pmp_apres', 'document_type', 'document_id', 'document_numero',
         'tiers_nom', 'motif', 'utilisateur',
       ],
       rows: store.mouvements_stock.map((m) => [
         m.id, m.date_mouvement, m.date_document ?? null, m.produit_id,
+        m.depot_id ?? null, m.depot_nom ?? null,
         m.type_mouvement, m.quantite, m.stock_avant, m.stock_apres,
         m.cout_unitaire, m.valeur, m.pmp_apres ?? null,
         m.document_type ?? null, m.document_id ?? null,
         m.document_numero ?? null, m.tiers_nom ?? null, m.motif ?? null,
         m.utilisateur,
+      ]),
+    },
+    depots: {
+      columns: [
+        'id', 'code', 'nom', 'adresse', 'responsable', 'tel',
+        'est_principal', 'actif', 'date_creation',
+      ],
+      rows: store.depots.map((d) => [
+        d.id, d.code, d.nom, d.adresse ?? null, d.responsable ?? null,
+        d.tel ?? null, d.est_principal, d.actif, d.date_creation,
+      ]),
+    },
+    stock_depots: {
+      columns: ['id', 'produit_id', 'depot_id', 'quantite', 'stock_min', 'date_maj'],
+      rows: store.stock_depots.map((sd) => [
+        sd.id, sd.produit_id, sd.depot_id, sd.quantite, sd.stock_min ?? 0, sd.date_maj,
+      ]),
+    },
+    transferts_depots: {
+      columns: [
+        'id', 'numero', 'date_transfert', 'depot_source_id', 'depot_dest_id',
+        'statut', 'observations', 'cree_par', 'date_creation', 'lignes',
+      ],
+      rows: store.transferts_depots.map((t) => [
+        t.id, t.numero, t.date_transfert, t.depot_source_id, t.depot_dest_id,
+        t.statut, t.observations ?? null, t.cree_par, t.date_creation,
+        JSON.stringify(t.lignes || []),
+      ]),
+    },
+    caisses: {
+      columns: [
+        'id', 'code', 'nom', 'type_caisse', 'depot_id', 'solde_initial',
+        'solde_actuel', 'est_defaut', 'actif', 'date_creation',
+      ],
+      rows: store.caisses.map((c) => [
+        c.id, c.code, c.nom, c.type_caisse, c.depot_id ?? null,
+        c.solde_initial, c.solde_actuel, c.est_defaut, c.actif, c.date_creation,
+      ]),
+    },
+    sessions_caisse: {
+      columns: [
+        'id', 'numero', 'caisse_id', 'utilisateur', 'date_ouverture', 'date_fermeture',
+        'fond_initial', 'total_entrees', 'total_sorties', 'solde_theorique',
+        'montant_comptage', 'ecart', 'statut', 'notes_ouverture', 'notes_fermeture',
+        'cloture_par',
+      ],
+      rows: store.sessions_caisse.map((s) => [
+        s.id, s.numero, s.caisse_id, s.utilisateur, s.date_ouverture,
+        s.date_fermeture ?? null, s.fond_initial, s.total_entrees,
+        s.total_sorties, s.solde_theorique, s.montant_comptage ?? null,
+        s.ecart ?? null, s.statut, s.notes_ouverture ?? null,
+        s.notes_fermeture ?? null, s.cloture_par ?? null,
+      ]),
+    },
+    mouvements_caisse: {
+      columns: [
+        'id', 'date_mouvement', 'caisse_id', 'session_caisse_id', 'sens',
+        'type_operation', 'montant', 'solde_avant', 'solde_apres', 'mode',
+        'document_type', 'document_id', 'document_numero', 'tiers_nom',
+        'motif', 'utilisateur',
+      ],
+      rows: store.mouvements_caisse.map((m) => [
+        m.id, m.date_mouvement, m.caisse_id, m.session_caisse_id ?? null,
+        m.sens, m.type_operation, m.montant, m.solde_avant, m.solde_apres,
+        m.mode, m.document_type ?? null, m.document_id ?? null,
+        m.document_numero ?? null, m.tiers_nom ?? null, m.motif ?? null,
+        m.utilisateur,
+      ]),
+    },
+    transferts_caisse: {
+      columns: [
+        'id', 'numero', 'date_transfert', 'caisse_source_id', 'caisse_dest_id',
+        'montant', 'mode', 'reference', 'observations', 'utilisateur', 'date_creation',
+      ],
+      rows: store.transferts_caisse.map((t) => [
+        t.id, t.numero, t.date_transfert, t.caisse_source_id, t.caisse_dest_id,
+        t.montant, t.mode, t.reference ?? null, t.observations ?? null,
+        t.utilisateur, t.date_creation,
       ]),
     },
     utilisateurs: {
@@ -1162,6 +1388,56 @@ async function hydrateFromPostgres(): Promise<void> {
   store.mouvements_stock = await q<MouvementStock>(
     'SELECT * FROM mouvements_stock ORDER BY id'
   );
+  store.depots = (await q<Depot>('SELECT * FROM depots ORDER BY id')).map((d) => ({
+    ...d,
+    est_principal: Number(d.est_principal || 0),
+    actif: Number(d.actif ?? 1),
+  }));
+  store.stock_depots = (await q<StockDepot>('SELECT * FROM stock_depots ORDER BY id')).map(
+    (sd) => ({
+      ...sd,
+      quantite: Number(sd.quantite || 0),
+      stock_min: Number(sd.stock_min || 0),
+    })
+  );
+  store.transferts_depots = (
+    await q<TransfertDepot>('SELECT * FROM transferts_depots ORDER BY id')
+  ).map((t) => ({
+    ...t,
+    lignes: Array.isArray(t.lignes) ? t.lignes : [],
+  }));
+  store.caisses = (await q<Caisse>('SELECT * FROM caisses ORDER BY id')).map((c) => ({
+    ...c,
+    solde_initial: Number(c.solde_initial || 0),
+    solde_actuel: Number(c.solde_actuel || 0),
+    est_defaut: Number(c.est_defaut || 0),
+    actif: Number(c.actif ?? 1),
+  }));
+  store.sessions_caisse = (
+    await q<SessionCaisse>('SELECT * FROM sessions_caisse ORDER BY id')
+  ).map((s) => ({
+    ...s,
+    fond_initial: Number(s.fond_initial || 0),
+    total_entrees: Number(s.total_entrees || 0),
+    total_sorties: Number(s.total_sorties || 0),
+    solde_theorique: Number(s.solde_theorique || 0),
+    montant_comptage: s.montant_comptage != null ? Number(s.montant_comptage) : null,
+    ecart: s.ecart != null ? Number(s.ecart) : null,
+  }));
+  store.mouvements_caisse = (
+    await q<MouvementCaisse>('SELECT * FROM mouvements_caisse ORDER BY id')
+  ).map((m) => ({
+    ...m,
+    montant: Number(m.montant || 0),
+    solde_avant: Number(m.solde_avant || 0),
+    solde_apres: Number(m.solde_apres || 0),
+  }));
+  store.transferts_caisse = (
+    await q<TransfertCaisse>('SELECT * FROM transferts_caisse ORDER BY id')
+  ).map((t) => ({
+    ...t,
+    montant: Number(t.montant || 0),
+  }));
   store.utilisateurs = await q<Utilisateur>('SELECT * FROM utilisateurs ORDER BY id');
   store.journal_audit = await q<JournalAudit>('SELECT * FROM journal_audit ORDER BY id');
   store.profils_entreprise = await q<ProfilEntreprise>(
@@ -1246,11 +1522,19 @@ async function hydrateFromPostgres(): Promise<void> {
     prospects_clients: Math.max(0, ...store.prospects_clients.map((x) => x.id)),
     tournee_pointages: Math.max(0, ...store.tournee_pointages.map((x) => x.id)),
     mouvements_stock: Math.max(0, ...store.mouvements_stock.map((x) => x.id)),
+    depots: Math.max(0, ...store.depots.map((x) => x.id)),
+    stock_depots: Math.max(0, ...store.stock_depots.map((x) => x.id)),
+    transferts_depots: Math.max(0, ...store.transferts_depots.map((x) => x.id)),
+    caisses: Math.max(0, ...store.caisses.map((x) => x.id)),
+    sessions_caisse: Math.max(0, ...store.sessions_caisse.map((x) => x.id)),
+    mouvements_caisse: Math.max(0, ...store.mouvements_caisse.map((x) => x.id)),
+    transferts_caisse: Math.max(0, ...store.transferts_caisse.map((x) => x.id)),
     utilisateurs: Math.max(0, ...store.utilisateurs.map((x) => x.id)),
     journal_audit: Math.max(0, ...store.journal_audit.map((x) => x.id)),
     profils_entreprise: Math.max(0, ...store.profils_entreprise.map((x) => x.id)),
   };
   store.restoreSeqSnapshot(maxIds);
+  store.ensureDefaultDepotsEtCaisses();
 
   // Snapshot initial hashes so unchanged tables are not re-written
   const tables = buildTableData();

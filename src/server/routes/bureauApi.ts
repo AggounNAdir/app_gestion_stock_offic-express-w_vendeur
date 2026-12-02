@@ -15,11 +15,26 @@ import {
   tracerControlesPrix,
   tracerRefusPrix,
 } from '../prixLigne.ts';
-import { decrementerStock, refuserSiStockInsuffisant } from '../stock.ts';
+import {
+  decrementerStock,
+  definirStockDepot,
+  getDepotNom,
+  getStocksParDepotProduit,
+  incrementerStock,
+  refuserSiStockInsuffisant,
+  resolveDepotId,
+} from '../stock.ts';
+import {
+  enregistrerMouvementCaisse,
+  getCaisseNom,
+  getSessionOuverte,
+  resolveCaisseId,
+} from '../caisse.ts';
 import type { ControleLigne } from '../prixLigne.ts';
 import type { ProfilEntreprise, Utilisateur } from '../store.ts';
 import { store } from '../store.ts';
 import { requireAdminUser } from './portalApi.ts';
+import { depotsCaissesRouter } from './depotsCaissesApi.ts';
 import { bureauExtrasRouter } from './bureauExtrasApi.ts';
 
 export const bureauRouter = express.Router();
@@ -124,6 +139,7 @@ bureauRouter.get('/produits', checkPage('produits'), (req, res) => {
     )
     .map((p) => ({
       ...p,
+      stocks_par_depot: getStocksParDepotProduit(p.id),
       paliers: store.prix_paliers.filter(
         (pal) => pal.produit_id === p.id && pal.actif === 1
       ),
@@ -175,22 +191,30 @@ bureauRouter.post('/produits', checkPage('produits'), (req: AdminReq, res) => {
     actif: 1,
     supprime: 0,
   };
+  const depotId = resolveDepotId(b.depot_id);
+  const depotNom = getDepotNom(depotId);
   store.produits.push(prod);
   if (stockInit > 0) {
+    const resInit = definirStockDepot(prod, stockInit, depotId);
     enregistrerMouvementStock({
       produit_id: prod.id,
+      depot_id: depotId,
+      depot_nom: depotNom,
       type_mouvement: 'STOCK_INITIAL',
-      stock_avant: 0,
-      stock_apres: stockInit,
+      stock_avant: resInit.avant,
+      stock_apres: resInit.apres,
       cout_unitaire: prixAchat,
       pmp_apres: prixAchat,
       document_numero: 'CREATION',
-      tiers_nom: 'Dépôt Central',
+      tiers_nom: depotNom,
       motif: 'Création fiche produit',
       utilisateur: req.adminUser!.nom_complet,
     });
   }
-  res.status(201).json(prod);
+  res.status(201).json({
+    ...prod,
+    stocks_par_depot: getStocksParDepotProduit(prod.id),
+  });
 });
 
 bureauRouter.post(
@@ -201,6 +225,8 @@ bureauRouter.post(
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     const mode =
       req.body?.mode === 'mettre_a_jour' ? 'mettre_a_jour' : 'ignorer_doublons';
+    const importDepotId = resolveDepotId(req.body?.depot_id);
+    const importDepotNom = getDepotNom(importDepotId);
 
     if (rows.length === 0) {
       res
@@ -304,14 +330,15 @@ bureauRouter.post(
         }
         if (r.stock_actuel !== undefined && String(r.stock_actuel).trim() !== '') {
           const nextStock = Math.max(0, toNum(r.stock_actuel, existing.stock_actuel));
-          if (nextStock !== existing.stock_actuel) {
-            const avant = existing.stock_actuel;
-            existing.stock_actuel = nextStock;
+          const resMaj = definirStockDepot(existing, nextStock, importDepotId);
+          if (resMaj.avant !== resMaj.apres) {
             enregistrerMouvementStock({
               produit_id: existing.id,
+              depot_id: importDepotId,
+              depot_nom: importDepotNom,
               type_mouvement: 'AJUSTEMENT',
-              stock_avant: avant,
-              stock_apres: nextStock,
+              stock_avant: resMaj.avant,
+              stock_apres: resMaj.apres,
               cout_unitaire: existing.prix_moyen_pondere || existing.prix_achat,
               pmp_apres: existing.prix_moyen_pondere,
               document_numero: 'IMPORT',
@@ -363,15 +390,18 @@ bureauRouter.post(
       };
       store.produits.push(prod);
       if (stockInit > 0) {
+        const resInit = definirStockDepot(prod, stockInit, importDepotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: importDepotId,
+          depot_nom: importDepotNom,
           type_mouvement: 'STOCK_INITIAL',
-          stock_avant: 0,
-          stock_apres: stockInit,
+          stock_avant: resInit.avant,
+          stock_apres: resInit.apres,
           cout_unitaire: prixAchat,
           pmp_apres: prixAchat,
           document_numero: 'IMPORT',
-          tiers_nom: prod.fournisseur || 'Dépôt Central',
+          tiers_nom: prod.fournisseur || importDepotNom,
           motif: 'Importation catalogue produits',
           utilisateur: req.adminUser!.nom_complet,
         });
@@ -448,19 +478,27 @@ bureauRouter.post(
       res.status(400).json({ detail: 'Stock cible invalide.' });
       return;
     }
-    const avant = prod.stock_actuel;
-    prod.stock_actuel = nouveauStock;
+    const depotId = resolveDepotId(req.body?.depot_id);
+    const depotNom = getDepotNom(depotId);
+    const { avant, apres } = definirStockDepot(prod, nouveauStock, depotId);
     enregistrerMouvementStock({
       produit_id: prod.id,
+      depot_id: depotId,
+      depot_nom: depotNom,
       type_mouvement: 'AJUSTEMENT',
       stock_avant: avant,
-      stock_apres: nouveauStock,
+      stock_apres: apres,
       cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
       pmp_apres: prod.prix_moyen_pondere,
       motif: String(req.body?.motif || 'Ajustement manuel inventaire'),
       utilisateur: req.adminUser!.nom_complet,
     });
-    res.json(prod);
+    res.json({
+      ...prod,
+      depot_id: depotId,
+      depot_nom: depotNom,
+      stocks_par_depot: getStocksParDepotProduit(prod.id),
+    });
   }
 );
 
@@ -875,6 +913,8 @@ bureauRouter.get('/bons-vente', checkPage('bons_vente'), (_req, res) => {
         });
         return {
           ...b,
+          depot_nom: b.depot_nom || getDepotNom(b.depot_id),
+          caisse_nom: b.caisse_nom || getCaisseNom(b.caisse_id),
           lignes: lignesEnrichies,
           client_nom: client?.nom || 'Client',
           client_code: client?.code || '',
@@ -989,11 +1029,19 @@ bureauRouter.post(
       return;
     }
 
-    // Stock : refus 409 avant toute écriture (quantités cumulées par produit).
+    const depotId = resolveDepotId(b.depot_id);
+    const depotNom = getDepotNom(depotId);
+    const caisseId = resolveCaisseId(b.caisse_id);
+    const caisseNom = getCaisseNom(caisseId);
+    const sessionOuverte = getSessionOuverte(caisseId);
+
+    // Stock : refus 409 avant toute écriture (quantités cumulées par produit dans le dépôt ciblé).
     if (
       refuserSiStockInsuffisant(
         res,
-        prepared.map((i) => ({ produitId: i.prod.id, quantite: i.qte }))
+        prepared.map((i) => ({ produitId: i.prod.id, quantite: i.qte })),
+        [],
+        depotId
       )
     )
       return;
@@ -1050,13 +1098,14 @@ bureauRouter.post(
     }
 
     const lignes = prepared.map((item) => {
-      const avant = item.prod.stock_actuel;
-      decrementerStock(item.prod, item.qte);
+      const dec = decrementerStock(item.prod, item.qte, depotId);
       enregistrerMouvementStock({
         produit_id: item.prod.id,
+        depot_id: depotId,
+        depot_nom: depotNom,
         type_mouvement: 'VENTE',
-        stock_avant: avant,
-        stock_apres: item.prod.stock_actuel,
+        stock_avant: dec.avant,
+        stock_apres: dec.apres,
         cout_unitaire: item.prod.prix_moyen_pondere || item.prod.prix_achat,
         pmp_apres: item.prod.prix_moyen_pondere,
         document_type: 'bon_vente',
@@ -1095,9 +1144,24 @@ bureauRouter.post(
         ),
         date_vers: today,
         client_id: client.id,
+        caisse_id: caisseId,
+        caisse_nom: caisseNom,
         montant: montantVerse,
         mode: modeReglement,
         reference: numero,
+      });
+      enregistrerMouvementCaisse({
+        caisse_id: caisseId,
+        sens: 'ENTREE',
+        type_operation: b.pos_comptoir ? 'VENTE_POS' : 'VENTE_ENCAISSEMENT',
+        montant: montantVerse,
+        mode: modeReglement,
+        document_type: 'bon_vente',
+        document_id: bonId,
+        document_numero: numero,
+        tiers_nom: client.nom,
+        motif: `Règlement vente ${numero}`,
+        utilisateur: req.adminUser!.nom_complet,
       });
     }
 
@@ -1106,6 +1170,11 @@ bureauRouter.post(
       numero,
       date_bon: today,
       client_id: client.id,
+      depot_id: depotId,
+      depot_nom: depotNom,
+      caisse_id: caisseId,
+      caisse_nom: caisseNom,
+      session_caisse_id: sessionOuverte?.id ?? null,
       total: Number(totalTTC.toFixed(2)),
       total_ht: netHT,
       tva_total: tvaTotal,
@@ -1188,16 +1257,19 @@ bureauRouter.post(
         Number((client.solde - bon.reste_payer).toFixed(2))
       );
     }
+    const targetDepotId = resolveDepotId(bon.depot_id);
+    const targetDepotNom = bon.depot_nom || getDepotNom(targetDepotId);
     for (const l of bon.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
-        const avant = prod.stock_actuel;
-        prod.stock_actuel = Number((avant + l.quantite).toFixed(4));
+        const inc = incrementerStock(prod, l.quantite, targetDepotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: targetDepotId,
+          depot_nom: targetDepotNom,
           type_mouvement: 'ANNULATION_VENTE',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: inc.avant,
+          stock_apres: inc.apres,
           cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
           document_type: 'bon_vente',
           document_id: bon.id,
@@ -1206,6 +1278,21 @@ bureauRouter.post(
           utilisateur: req.adminUser!.nom_complet,
         });
       }
+    }
+    if (bon.montant_verse > 0) {
+      enregistrerMouvementCaisse({
+        caisse_id: bon.caisse_id,
+        sens: 'SORTIE',
+        type_operation: 'ANNULATION_VENTE',
+        montant: bon.montant_verse,
+        mode: bon.mode_reglement || 'Espèces',
+        document_type: 'bon_vente',
+        document_id: bon.id,
+        document_numero: bon.numero,
+        tiers_nom: client?.nom,
+        motif: `Annulation vente ${bon.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
     }
     res.json(bon);
   }
@@ -1258,6 +1345,7 @@ bureauRouter.get('/bons-achat', checkPage('bons_achat'), (_req, res) => {
         const tvaTotal = Number(Math.max(0, totalTtcLignes - totalHt).toFixed(2));
         return {
           ...ba,
+          depot_nom: ba.depot_nom || getDepotNom(ba.depot_id),
           lignes: lignesEnrichies,
           total_ht: totalHt,
           tva_total: tvaTotal,
@@ -1299,6 +1387,8 @@ bureauRouter.post(
     const bonId = store.nextId('bons_achat');
     const numero = prochainNumero(`BA-${today.replace(/-/g, '')}-`
     );
+    const depotId = resolveDepotId(b.depot_id);
+    const depotNom = getDepotNom(depotId);
 
     const lignes = [];
     let totalHT = 0;
@@ -1324,21 +1414,23 @@ bureauRouter.post(
       totalTVA += tva;
       totalTTC += ttc;
 
-      const avant = prod.stock_actuel;
-      const newStock = Number((avant + qte).toFixed(4));
-      const newCoutTotal = avant * (prod.prix_moyen_pondere || prod.prix_achat) + qte * pu;
-      const newPmp = newStock > 0 ? Number((newCoutTotal / newStock).toFixed(2)) : pu;
+      const avantGlobal = prod.stock_actuel;
+      const inc = incrementerStock(prod, qte, depotId);
+      const newStockGlobal = prod.stock_actuel;
+      const newCoutTotal = avantGlobal * (prod.prix_moyen_pondere || prod.prix_achat) + qte * pu;
+      const newPmp = newStockGlobal > 0 ? Number((newCoutTotal / newStockGlobal).toFixed(2)) : pu;
 
-      prod.stock_actuel = newStock;
       prod.prix_achat = pu;
       prod.prix_moyen_pondere = newPmp;
       prod.cout_total_stock = Number(newCoutTotal.toFixed(2));
 
       enregistrerMouvementStock({
         produit_id: prod.id,
+        depot_id: depotId,
+        depot_nom: depotNom,
         type_mouvement: 'ACHAT',
-        stock_avant: avant,
-        stock_apres: newStock,
+        stock_avant: inc.avant,
+        stock_apres: inc.apres,
         cout_unitaire: pu,
         pmp_apres: newPmp,
         document_type: 'bon_achat',
@@ -1370,6 +1462,8 @@ bureauRouter.post(
       numero,
       date_bon: today,
       fournisseur_id: fourn.id,
+      depot_id: depotId,
+      depot_nom: depotNom,
       total: totalTTCFinal,
       statut: 'Validé',
       observations: b.observations || null,
@@ -1481,13 +1575,18 @@ bureauRouter.post(
       return;
     }
 
+    const depotId = resolveDepotId(req.body?.depot_id);
+    const depotNom = getDepotNom(depotId);
+
     if (
       refuserSiStockInsuffisant(
         res,
         cmd.lignes.map((l) => ({
           produitId: l.produit_id,
           quantite: l.quantite * (l.facteur_conversion || 1),
-        }))
+        })),
+        [],
+        depotId
       )
     )
       return;
@@ -1501,13 +1600,14 @@ bureauRouter.post(
       const prod = store.produits.find((p) => p.id === l.produit_id);
       const qteBase = l.quantite * (l.facteur_conversion || 1);
       if (prod) {
-        const avant = prod.stock_actuel;
-        decrementerStock(prod, qteBase);
+        const dec = decrementerStock(prod, qteBase, depotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: depotId,
+          depot_nom: depotNom,
           type_mouvement: 'VENTE',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: dec.avant,
+          stock_apres: dec.apres,
           cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
           document_type: 'bon_vente',
           document_id: bonId,
@@ -1538,6 +1638,8 @@ bureauRouter.post(
       date_bon: today,
       client_id: client.id,
       vendeur_id: cmd.vendeur_id ?? null,
+      depot_id: depotId,
+      depot_nom: depotNom,
       total: cmd.montant_total,
       total_ht: Number((cmd.montant_total / 1.19).toFixed(2)),
       tva_total: Number((cmd.montant_total - cmd.montant_total / 1.19).toFixed(2)),
@@ -1598,12 +1700,14 @@ bureauRouter.get('/versements', checkPage('versements'), (_req, res) => {
     clients: store.versements_clients
       .map((v) => ({
         ...v,
+        caisse_nom: v.caisse_nom || getCaisseNom(v.caisse_id),
         tiers_nom: store.clients.find((c) => c.id === v.client_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id),
     fournisseurs: store.versements_fournisseurs
       .map((v) => ({
         ...v,
+        caisse_nom: v.caisse_nom || getCaisseNom(v.caisse_id),
         tiers_nom:
           store.fournisseurs.find((f) => f.id === v.fournisseur_id)?.nom || '',
       }))
@@ -1611,7 +1715,7 @@ bureauRouter.get('/versements', checkPage('versements'), (_req, res) => {
   });
 });
 
-bureauRouter.post('/versements', checkPage('versements'), (req, res) => {
+bureauRouter.post('/versements', checkPage('versements'), (req: AdminReq, res) => {
   const b = req.body || {};
   const type = String(b.type || 'client');
   const montant = Number(b.montant || 0);
@@ -1620,6 +1724,8 @@ bureauRouter.post('/versements', checkPage('versements'), (req, res) => {
     return;
   }
   const today = new Date().toISOString().slice(0, 10);
+  const caisseId = resolveCaisseId(b.caisse_id);
+  const caisseNom = getCaisseNom(caisseId);
   if (type === 'fournisseur') {
     const fourn = store.fournisseurs.find(
       (f) => f.id === Number(b.fournisseur_id)
@@ -1634,12 +1740,27 @@ bureauRouter.post('/versements', checkPage('versements'), (req, res) => {
       ),
       date_vers: today,
       fournisseur_id: fourn.id,
+      caisse_id: caisseId,
+      caisse_nom: caisseNom,
       montant,
       mode: String(b.mode || 'Espèces'),
       reference: b.reference || null,
     };
     store.versements_fournisseurs.push(v);
     fourn.solde = Math.max(0, Number((fourn.solde - montant).toFixed(2)));
+    enregistrerMouvementCaisse({
+      caisse_id: caisseId,
+      sens: 'SORTIE',
+      type_operation: 'VERSEMENT_FOURNISSEUR',
+      montant,
+      mode: v.mode,
+      document_type: 'versement_fournisseur',
+      document_id: v.id,
+      document_numero: v.numero,
+      tiers_nom: fourn.nom,
+      motif: v.reference || `Règlement fournisseur ${fourn.nom}`,
+      utilisateur: req.adminUser?.nom_complet || 'Bureau',
+    });
     res.status(201).json(v);
     return;
   }
@@ -1654,12 +1775,27 @@ bureauRouter.post('/versements', checkPage('versements'), (req, res) => {
     ),
     date_vers: today,
     client_id: client.id,
+    caisse_id: caisseId,
+    caisse_nom: caisseNom,
     montant,
     mode: String(b.mode || 'Espèces'),
     reference: b.reference || null,
   };
   store.versements_clients.push(v);
   client.solde = Math.max(0, Number((client.solde - montant).toFixed(2)));
+  enregistrerMouvementCaisse({
+    caisse_id: caisseId,
+    sens: 'ENTREE',
+    type_operation: 'VERSEMENT_CLIENT',
+    montant,
+    mode: v.mode,
+    document_type: 'versement_client',
+    document_id: v.id,
+    document_numero: v.numero,
+    tiers_nom: client.nom,
+    motif: v.reference || `Encaissement client ${client.nom}`,
+    utilisateur: req.adminUser?.nom_complet || 'Bureau',
+  });
   res.status(201).json(v);
 });
 
@@ -1700,6 +1836,7 @@ bureauRouter.get('/chargements', checkPage('chargements'), (_req, res) => {
     store.bons_chargement
       .map((c) => ({
         ...c,
+        depot_nom: c.depot_nom || getDepotNom(c.depot_id),
         vendeur_nom: store.vendeurs.find((v) => v.id === c.vendeur_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id)
@@ -1725,6 +1862,8 @@ bureauRouter.post(
       res.status(400).json({ detail: 'Ajoutez au moins un produit.' });
       return;
     }
+    const depotId = resolveDepotId(b.depot_id);
+    const depotNom = getDepotNom(depotId);
     if (
       refuserSiStockInsuffisant(
         res,
@@ -1738,7 +1877,9 @@ bureauRouter.post(
               quantite: Number((colis * prod.facteur_conversion).toFixed(2)),
             },
           ];
-        })
+        }),
+        [],
+        depotId
       )
     )
       return;
@@ -1761,13 +1902,14 @@ bureauRouter.post(
       totalColis += colis;
       totalPieces += pieces;
 
-      const avant = prod.stock_actuel;
-      decrementerStock(prod, pieces);
+      const dec = decrementerStock(prod, pieces, depotId);
       enregistrerMouvementStock({
         produit_id: prod.id,
+        depot_id: depotId,
+        depot_nom: depotNom,
         type_mouvement: 'CHARGEMENT_CAMION',
-        stock_avant: avant,
-        stock_apres: prod.stock_actuel,
+        stock_avant: dec.avant,
+        stock_apres: dec.apres,
         cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
         document_type: 'bon_chargement',
         document_id: chgId,
@@ -1808,6 +1950,8 @@ bureauRouter.post(
       numero,
       date_chargement: today,
       vendeur_id: vendeur.id,
+      depot_id: depotId,
+      depot_nom: depotNom,
       statut: 'Validé',
       total_colis: totalColis,
       total_pieces: totalPieces,
@@ -1826,13 +1970,20 @@ bureauRouter.get(
   (req, res) => {
     const pid = req.query.produit_id ? Number(req.query.produit_id) : null;
     const type = req.query.type ? String(req.query.type) : null;
+    const depotId = req.query.depot_id ? Number(req.query.depot_id) : null;
     res.json(
       store.mouvements_stock
-        .filter((m) => (!pid || m.produit_id === pid) && (!type || m.type_mouvement === type))
+        .filter(
+          (m) =>
+            (!pid || m.produit_id === pid) &&
+            (!type || m.type_mouvement === type) &&
+            (!depotId || m.depot_id === depotId)
+        )
         .map((m) => {
           const p = store.produits.find((pr) => pr.id === m.produit_id);
           return {
             ...m,
+            depot_nom: m.depot_nom || getDepotNom(m.depot_id),
             produit_code: p?.code || '',
             produit_designation: p?.designation || '',
           };
@@ -2218,6 +2369,7 @@ bureauRouter.get('/statistiques', checkPage('statistiques'), (_req, res) => {
   });
 });
 
+bureauRouter.use(depotsCaissesRouter);
 bureauRouter.use(bureauExtrasRouter);
 
 // Stub any unmigrated desktop modules cleanly

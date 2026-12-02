@@ -20,6 +20,7 @@ import { PosCaissePage, Ticket80mmModal } from './PosCaissePage.tsx';
 import { ComptabilitePage } from './ComptabilitePage.tsx';
 import { ImportProduitsModal } from './ImportProduitsModal.tsx';
 import { BonPrintModal, montantEnLettresDA } from './EnterprisePrintModal.tsx';
+import { DepotsPage, CaissesPage } from './DepotsCaissesPages.tsx';
 
 function downloadTextFile(content: string, filename: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -143,6 +144,26 @@ export function BureauPageContent({
   const [ajustProd, setAjustProd] = useState<any>(null);
   const [ajustStockVal, setAjustStockVal] = useState('');
   const [ajustMotif, setAjustMotif] = useState('Inventaire physique');
+
+  // Multi-Dépôts & Multi-Caisses state
+  const [depotsList, setDepotsList] = useState<any[]>([]);
+  const [caissesList, setCaissesList] = useState<any[]>([]);
+  const [prodDepotId, setProdDepotId] = useState<number>(0);
+  const [ajustDepotId, setAjustDepotId] = useState<number>(0);
+  const [venteDepotId, setVenteDepotId] = useState<number>(0);
+  const [venteCaisseId, setVenteCaisseId] = useState<number>(0);
+  const [achatDepotId, setAchatDepotId] = useState<number>(0);
+  const [cmdDepotId, setCmdDepotId] = useState<number>(0);
+  const [detteCaisseId, setDetteCaisseId] = useState<number>(0);
+
+  const getStockInDepot = (p: any, depId: number): number => {
+    if (!p) return 0;
+    if (depId && Array.isArray(p.stocks_par_depot) && p.stocks_par_depot.length > 0) {
+      const entry = p.stocks_par_depot.find((s: any) => Number(s.depot_id) === Number(depId));
+      return entry ? Number(entry.quantite || 0) : 0;
+    }
+    return Number(p.stock_actuel || 0);
+  };
 
   // Tiers Create / Edit + Dette / Solde initial Modal
   const [showTiersModal, setShowTiersModal] = useState(false);
@@ -318,6 +339,8 @@ export function BureauPageContent({
       'versements',
       'situations',
       'mouvements_stock',
+      'depots',
+      'caisses',
       'utilisateurs',
       'journal_audit',
       'devis',
@@ -390,6 +413,31 @@ export function BureauPageContent({
     }
   };
 
+  const chargerDepotsEtCaisses = async () => {
+    const [deps, caiss] = await Promise.all([
+      apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
+      apiFetch<any[]>('/api/bureau/caisses', { token }).catch(() => []),
+    ]);
+    const depsActifs = (Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1);
+    const caissActives = (Array.isArray(caiss) ? caiss : []).filter((c) => c.actif === 1);
+    setDepotsList(depsActifs);
+    setCaissesList(caissActives);
+    const defDep = depsActifs.find((d) => d.est_principal === 1) || depsActifs[0];
+    const defCaiss = caissActives.find((c) => c.est_defaut === 1) || caissActives[0];
+    if (defDep) {
+      setProdDepotId((prev) => (depsActifs.some((d) => d.id === prev) ? prev : defDep.id));
+      setAjustDepotId((prev) => (depsActifs.some((d) => d.id === prev) ? prev : defDep.id));
+      setVenteDepotId((prev) => (depsActifs.some((d) => d.id === prev) ? prev : defDep.id));
+      setAchatDepotId((prev) => (depsActifs.some((d) => d.id === prev) ? prev : defDep.id));
+      setCmdDepotId((prev) => (depsActifs.some((d) => d.id === prev) ? prev : defDep.id));
+    }
+    if (defCaiss) {
+      setVenteCaisseId((prev) => (caissActives.some((c) => c.id === prev) ? prev : defCaiss.id));
+      setDetteCaisseId((prev) => (caissActives.some((c) => c.id === prev) ? prev : defCaiss.id));
+    }
+    return { depsActifs, caissActives, defDep, defCaiss };
+  };
+
   useEffect(() => {
     apiFetch('/api/bureau/profil-actif', { token })
       .then((p) => setActiveProfil(p))
@@ -399,6 +447,7 @@ export function BureauPageContent({
         if (res?.profil) setBonLivraisonProfil(res.profil);
       })
       .catch(() => {});
+    chargerDepotsEtCaisses();
   }, [token]);
 
   useEffect(() => {
@@ -408,12 +457,15 @@ export function BureauPageContent({
     setConfirmKey(null);
     setConfirmDeleteProfilId(null);
     loadPage();
+    chargerDepotsEtCaisses();
   }, [pageKey, token, mvtProdFilter]);
 
   const openNewProduit = () => {
     setEditingProdId(null);
     setUniteChoice('carton');
     setUniteCustom('');
+    const defDep = depotsList.find((d) => d.est_principal === 1) || depotsList[0];
+    if (defDep) setProdDepotId(defDep.id);
     setProdForm({
       code: '',
       barcode: '',
@@ -482,7 +534,11 @@ export function BureauPageContent({
         ? uniteCustom.trim() || 'Pcs'
         : uniteChoice;
     try {
-      const payload = { ...prodForm, unite: uniteFinale };
+      const payload: any = {
+        ...prodForm,
+        unite: uniteFinale,
+        ...(editingProdId ? {} : { depot_id: prodDepotId || undefined }),
+      };
       if (editingProdId) {
         await apiFetch(`/api/bureau/produits/${editingProdId}`, {
           method: 'PUT',
@@ -567,12 +623,15 @@ export function BureauPageContent({
   };
 
   const openNewVente = async (comptoir = false) => {
-    const [cls, prods] = await Promise.all([
+    const [cls, prods, dc] = await Promise.all([
       apiFetch<any[]>('/api/bureau/clients', { token }),
       apiFetch<any[]>('/api/bureau/produits', { token }),
+      chargerDepotsEtCaisses(),
     ]);
     setVenteClients(cls);
     setVenteProduits(prods);
+    if (dc.defDep) setVenteDepotId(dc.defDep.id);
+    if (dc.defCaiss) setVenteCaisseId(dc.defCaiss.id);
     setEditingVenteId(null);
     setIsComptoir(comptoir);
     setVenteModalError(null);
@@ -614,12 +673,15 @@ export function BureauPageContent({
   };
 
   const openEditVente = async (bon: any) => {
-    const [cls, prods] = await Promise.all([
+    const [cls, prods, dc] = await Promise.all([
       apiFetch<any[]>('/api/bureau/clients', { token }),
       apiFetch<any[]>('/api/bureau/produits', { token }),
+      chargerDepotsEtCaisses(),
     ]);
     setVenteClients(cls);
     setVenteProduits(prods);
+    setVenteDepotId(Number(bon.depot_id || dc.defDep?.id || 0));
+    setVenteCaisseId(Number(bon.caisse_id || dc.defCaiss?.id || 0));
     setEditingVenteId(bon.id);
     setVenteEditingBon(bon);
     setVenteModalError(null);
@@ -651,12 +713,14 @@ export function BureauPageContent({
   };
 
   const openNewAchat = async () => {
-    const [fourns, prods] = await Promise.all([
+    const [fourns, prods, dc] = await Promise.all([
       apiFetch<any[]>('/api/bureau/fournisseurs', { token }),
       apiFetch<any[]>('/api/bureau/produits', { token }),
+      chargerDepotsEtCaisses(),
     ]);
     setAchatFournisseurs(fourns);
     setVenteProduits(prods);
+    if (dc.defDep) setAchatDepotId(dc.defDep.id);
     setEditingAchatId(null);
     setAchatDate(new Date().toISOString().slice(0, 10));
     setAchatFournId(fourns[0]?.id || 1);
@@ -678,12 +742,14 @@ export function BureauPageContent({
   };
 
   const openEditAchat = async (ba: any) => {
-    const [fourns, prods] = await Promise.all([
+    const [fourns, prods, dc] = await Promise.all([
       apiFetch<any[]>('/api/bureau/fournisseurs', { token }),
       apiFetch<any[]>('/api/bureau/produits', { token }),
+      chargerDepotsEtCaisses(),
     ]);
     setAchatFournisseurs(fourns);
     setVenteProduits(prods);
+    setAchatDepotId(Number(ba.depot_id || dc.defDep?.id || 0));
     setEditingAchatId(ba.id);
     setAchatDate(ba.date_bon || new Date().toISOString().slice(0, 10));
     setAchatFournId(ba.fournisseur_id);
@@ -737,6 +803,8 @@ export function BureauPageContent({
         remise_motif: venteRemiseMotif,
         observations: venteObs,
         forcer_plafond: venteForcerPlafond,
+        depot_id: venteDepotId || undefined,
+        caisse_id: venteCaisseId || undefined,
         lignes: lignesConverties,
       };
       if (editingVenteId) {
@@ -798,6 +866,7 @@ export function BureauPageContent({
         fournisseur_id: achatFournId,
         date_bon: achatDate,
         observations: achatObs,
+        depot_id: achatDepotId || undefined,
         lignes: lignesConverties,
       };
       if (editingAchatId) {
@@ -1184,6 +1253,8 @@ export function BureauPageContent({
           onClearProdFilter={() => setMvtProdFilter(null)}
         />
       )}
+      {pageKey === 'depots' && <DepotsPage token={token} userRole={userRole} />}
+      {pageKey === 'caisses' && <CaissesPage token={token} userRole={userRole} />}
       {pageKey === 'utilisateurs' && <UtilisateursPage token={token} />}
       {pageKey === 'journal_audit' && <JournalAuditPage token={token} />}
       {pageKey === 'devis' && (
@@ -1346,6 +1417,13 @@ export function BureauPageContent({
                       }}
                     >
                       {p.stock_actuel} pcs
+                      {Array.isArray(p.stocks_par_depot) && p.stocks_par_depot.length > 1 && (
+                        <div style={{ fontSize: 10, fontWeight: 400, color: 'var(--muted)', marginTop: 2 }}>
+                          {p.stocks_par_depot
+                            .map((sd: any) => `${sd.depot_code || sd.depot_nom}: ${sd.quantite}`)
+                            .join(' · ')}
+                        </div>
+                      )}
                     </td>
                     <td>{p.stock_min}</td>
                     <td style={{ display: 'flex', gap: 4, flexWrap: 'nowrap' }}>
@@ -1362,8 +1440,11 @@ export function BureauPageContent({
                         style={{ padding: '4px 7px', fontSize: 11 }}
                         title="Ajuster Stock"
                         onClick={() => {
+                          const defDep = depotsList.find((d) => d.est_principal === 1) || depotsList[0];
+                          const targetDepId = defDep ? defDep.id : ajustDepotId;
+                          if (targetDepId) setAjustDepotId(targetDepId);
                           setAjustProd(p);
-                          setAjustStockVal(String(p.stock_actuel));
+                          setAjustStockVal(String(getStockInDepot(p, targetDepId)));
                           setAjustMotif('Inventaire physique');
                         }}
                       >
@@ -2222,6 +2303,11 @@ export function BureauPageContent({
                         </td>
                         <td>
                           {b.date_bon}
+                          {b.depot_nom && (
+                            <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                              🏭 {b.depot_nom}
+                            </div>
+                          )}
                           {b.date_echeance && (
                             <div style={{ fontSize: 10, color: 'var(--muted)' }}>
                               Éch. {b.date_echeance}
@@ -2235,9 +2321,9 @@ export function BureauPageContent({
                         <td style={{ fontWeight: 700 }}>{fmtDA(b.total)}</td>
                         <td>
                           {fmtDA(b.montant_verse)}
-                          {b.mode_reglement && (
+                          {(b.mode_reglement || b.caisse_nom) && (
                             <div style={{ fontSize: 10, color: 'var(--muted)' }}>
-                              {b.mode_reglement}
+                              {[b.mode_reglement, b.caisse_nom].filter(Boolean).join(' · ')}
                             </div>
                           )}
                         </td>
@@ -2428,7 +2514,14 @@ export function BureauPageContent({
               <tbody>
                 {data.map((ba: any) => (
                   <tr key={ba.id}>
-                    <td style={{ fontWeight: 600 }}>{ba.numero}</td>
+                    <td style={{ fontWeight: 600 }}>
+                      {ba.numero}
+                      {ba.depot_nom && (
+                        <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 400 }}>
+                          🏭 {ba.depot_nom}
+                        </div>
+                      )}
+                    </td>
                     <td>{ba.date_bon}</td>
                     <td>{ba.fournisseur_nom}</td>
                     <td>{fmtDA(ba.total_ht ?? ba.total)}</td>
@@ -2695,16 +2788,34 @@ export function BureauPageContent({
         <>
           <div className="page-header">
             <h2 className="page-title">📩 Commandes Portail Client</h2>
-            {userRole === 'admin' && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={cmdForcerPlafond}
-                  onChange={(e) => setCmdForcerPlafond(e.target.checked)}
-                />
-                🔓 Forcer validation même si plafond crédit dépassé (Admin)
-              </label>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              {depotsList.length > 0 && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                  <span style={{ color: 'var(--muted)' }}>Dépôt d&apos;expédition :</span>
+                  <select
+                    className="select"
+                    value={cmdDepotId}
+                    onChange={(e) => setCmdDepotId(Number(e.target.value))}
+                  >
+                    {depotsList.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {userRole === 'admin' && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={cmdForcerPlafond}
+                    onChange={(e) => setCmdForcerPlafond(e.target.checked)}
+                  />
+                  🔓 Forcer validation même si plafond crédit dépassé (Admin)
+                </label>
+              )}
+            </div>
           </div>
           <div className="table-wrap">
             <table>
@@ -2765,6 +2876,7 @@ export function BureauPageContent({
                                     token,
                                     body: JSON.stringify({
                                       forcer_plafond: cmdForcerPlafond,
+                                      depot_id: cmdDepotId || undefined,
                                     }),
                                   }
                                 );
@@ -2801,6 +2913,7 @@ export function BureauPageContent({
                                     token,
                                     body: JSON.stringify({
                                       forcer_plafond: cmdForcerPlafond,
+                                      depot_id: cmdDepotId || undefined,
                                     }),
                                   }
                                 );
@@ -3902,17 +4015,35 @@ export function BureauPageContent({
               </div>
 
               {!editingProdId && (
-                <div className="form-field">
-                  <label>Stock Initial (pcs)</label>
-                  <input
-                    type="number"
-                    className="input"
-                    value={prodForm.stock_actuel}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, stock_actuel: e.target.value })
-                    }
-                  />
-                </div>
+                <>
+                  <div className="form-field">
+                    <label>Stock Initial (pcs)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={prodForm.stock_actuel}
+                      onChange={(e) =>
+                        setProdForm({ ...prodForm, stock_actuel: e.target.value })
+                      }
+                    />
+                  </div>
+                  {depotsList.length > 0 && (
+                    <div className="form-field">
+                      <label>Dépôt du Stock Initial</label>
+                      <select
+                        className="select"
+                        value={prodDepotId}
+                        onChange={(e) => setProdDepotId(Number(e.target.value))}
+                      >
+                        {depotsList.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </>
               )}
               <div className="form-field">
                 <label>Stock Minimum Alerte (pcs)</label>
@@ -3983,6 +4114,7 @@ export function BureauPageContent({
                     body: JSON.stringify({
                       nouveau_stock: Number(ajustStockVal),
                       motif: ajustMotif,
+                      depot_id: ajustDepotId || undefined,
                     }),
                   }
                 );
@@ -3992,8 +4124,30 @@ export function BureauPageContent({
               }}
               style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
             >
+              {depotsList.length > 0 && (
+                <div className="form-field">
+                  <label>Dépôt concerné</label>
+                  <select
+                    className="select"
+                    value={ajustDepotId}
+                    onChange={(e) => {
+                      const nextDep = Number(e.target.value);
+                      setAjustDepotId(nextDep);
+                      setAjustStockVal(String(getStockInDepot(ajustProd, nextDep)));
+                    }}
+                  >
+                    {depotsList.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nom} ({d.code}) — Stock: {getStockInDepot(ajustProd, d.id)} pcs
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="form-field">
-                <label>Stock actuel : {ajustProd.stock_actuel} pcs</label>
+                <label>
+                  Stock actuel (dépôt) : {getStockInDepot(ajustProd, ajustDepotId)} pcs (Global : {ajustProd.stock_actuel} pcs)
+                </label>
                 <input
                   type="number"
                   className="input"
@@ -4242,6 +4396,7 @@ export function BureauPageContent({
                   body: JSON.stringify({
                     ...detteForm,
                     montant: Number(detteForm.montant),
+                    caisse_id: detteForm.mode === 'remboursement' ? (detteCaisseId || undefined) : undefined,
                   }),
                 });
                 setDetteTiers(null);
@@ -4276,20 +4431,38 @@ export function BureauPageContent({
                 />
               </div>
               {detteForm.mode === 'remboursement' && (
-                <div className="form-field">
-                  <label>Mode de règlement</label>
-                  <select
-                    className="select"
-                    value={detteForm.mode_reglement}
-                    onChange={(e) =>
-                      setDetteForm({ ...detteForm, mode_reglement: e.target.value })
-                    }
-                  >
-                    <option value="Espèces">Espèces</option>
-                    <option value="Chèque">Chèque</option>
-                    <option value="Virement">Virement</option>
-                  </select>
-                </div>
+                <>
+                  <div className="form-field">
+                    <label>Mode de règlement</label>
+                    <select
+                      className="select"
+                      value={detteForm.mode_reglement}
+                      onChange={(e) =>
+                        setDetteForm({ ...detteForm, mode_reglement: e.target.value })
+                      }
+                    >
+                      <option value="Espèces">Espèces</option>
+                      <option value="Chèque">Chèque</option>
+                      <option value="Virement">Virement</option>
+                    </select>
+                  </div>
+                  {caissesList.length > 0 && (
+                    <div className="form-field">
+                      <label>Caisse / Trésorerie</label>
+                      <select
+                        className="select"
+                        value={detteCaisseId}
+                        onChange={(e) => setDetteCaisseId(Number(e.target.value))}
+                      >
+                        {caissesList.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.nom} ({c.code}) — {fmtDA(c.solde_actuel)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </>
               )}
               <div className="form-field">
                 <label>Motif / Référence</label>
@@ -4529,6 +4702,22 @@ export function BureauPageContent({
                       onChange={(e) => setVenteDateEcheance(e.target.value)}
                     />
                   </div>
+                  {depotsList.length > 0 && (
+                    <div className="form-field">
+                      <label>Dépôt de sortie stock</label>
+                      <select
+                        className="select"
+                        value={venteDepotId}
+                        onChange={(e) => setVenteDepotId(Number(e.target.value))}
+                      >
+                        {depotsList.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 {showQuickClient && (
@@ -4620,7 +4809,9 @@ export function BureauPageContent({
                         >
                           + {p.designation} •{' '}
                           <strong>{fmtDA(prixPourClientEtProduit(venteClientId, p))}</strong>{' '}
-                          <span style={{ color: 'var(--muted)' }}>({p.stock_actuel} pcs)</span>
+                          <span style={{ color: 'var(--muted)' }}>
+                            ({getStockInDepot(p, venteDepotId)} pcs)
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -4666,7 +4857,7 @@ export function BureauPageContent({
                     const tvaTaux = Number(pr?.tva || 0);
                     const lineTVA = Number(((lineHT * tvaTaux) / 100).toFixed(2));
                     const lineTTC = Number((lineHT + lineTVA).toFixed(2));
-                    const stockDispo = Number(pr?.stock_actuel || 0);
+                    const stockDispo = getStockInDepot(pr, venteDepotId);
                     const stockInsuffisant = Boolean(pr) && qtePieces > stockDispo;
 
                     return (
@@ -4722,7 +4913,7 @@ export function BureauPageContent({
                           >
                             {venteProduits.map((p) => (
                               <option key={p.id} value={p.id}>
-                                {p.designation} (Stock: {p.stock_actuel}
+                                {p.designation} (Stock dépôt: {getStockInDepot(p, venteDepotId)}
                                 {Number(p.facteur_conversion || 1) > 1
                                   ? ` | 1 ${p.unite}=${p.facteur_conversion}`
                                   : ''}
@@ -5028,6 +5219,22 @@ export function BureauPageContent({
                       <option value="Carte">Carte / TPE</option>
                     </select>
                   </div>
+                  {caissesList.length > 0 && (
+                    <div className="form-field">
+                      <label>Caisse d&apos;encaissement</label>
+                      <select
+                        className="select"
+                        value={venteCaisseId}
+                        onChange={(e) => setVenteCaisseId(Number(e.target.value))}
+                      >
+                        {caissesList.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.nom} ({c.code}){c.est_defaut === 1 ? ' ★' : ''} — {fmtDA(c.solde_actuel)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div
@@ -5234,6 +5441,22 @@ export function BureauPageContent({
                     onChange={(e) => setAchatDate(e.target.value)}
                   />
                 </div>
+                {depotsList.length > 0 && (
+                  <div className="form-field">
+                    <label>Dépôt de réception</label>
+                    <select
+                      className="select"
+                      value={achatDepotId}
+                      onChange={(e) => setAchatDepotId(Number(e.target.value))}
+                    >
+                      {depotsList.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div
@@ -5826,6 +6049,18 @@ export function BureauPageContent({
                         {activeProfil?.nom || 'Entreprise'}
                       </strong>
                     </div>
+                    {detailBon.depot_nom && (
+                      <div>
+                        <span style={{ color: 'var(--muted)' }}>Dépôt :</span>{' '}
+                        <strong>{detailBon.depot_nom}</strong>
+                      </div>
+                    )}
+                    {detailBon.caisse_nom && (
+                      <div>
+                        <span style={{ color: 'var(--muted)' }}>Caisse :</span>{' '}
+                        <strong>{detailBon.caisse_nom}</strong>
+                      </div>
+                    )}
                     {detailBon.mode_reglement && (
                       <div>
                         <span style={{ color: 'var(--muted)' }}>Mode règlement :</span>{' '}

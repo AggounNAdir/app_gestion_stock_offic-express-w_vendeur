@@ -20,9 +20,19 @@ import {
 import {
   decrementerStock,
   decrementerStockCamion,
+  getDepotNom,
+  incrementerStock,
   refuserSiStockInsuffisant,
+  resolveDepotId,
   ruptureStockCamion,
+  stockDe,
 } from '../stock.ts';
+import {
+  enregistrerMouvementCaisse,
+  getCaisseNom,
+  getSessionOuverte,
+  resolveCaisseId,
+} from '../caisse.ts';
 import type { ControleLigne } from '../prixLigne.ts';
 import type {
   BackupSnapshot,
@@ -294,12 +304,16 @@ bureauExtrasRouter.post(
     }
     if (mode === 'remboursement') {
       const today = new Date().toISOString().slice(0, 10);
+      const caisseId = resolveCaisseId(req.body?.caisse_id);
+      const caisseNom = getCaisseNom(caisseId);
       const v = {
         id: store.nextId('versements_clients'),
         numero: prochainNumero(`VC-${today.replace(/-/g, '')}-`
         ),
         date_vers: today,
         client_id: c.id,
+        caisse_id: caisseId,
+        caisse_nom: caisseNom,
         montant,
         mode: String(req.body?.mode_reglement || 'Espèces'),
         reference: String(req.body?.motif || 'Remboursement dette'),
@@ -307,6 +321,19 @@ bureauExtrasRouter.post(
       };
       store.versements_clients.push(v);
       c.solde = Math.max(0, Number((c.solde - montant).toFixed(2)));
+      enregistrerMouvementCaisse({
+        caisse_id: caisseId,
+        sens: 'ENTREE',
+        type_operation: 'VERSEMENT_CLIENT',
+        montant,
+        mode: v.mode,
+        document_type: 'versement_client',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: c.nom,
+        motif: v.reference,
+        utilisateur: req.adminUser!.nom_complet,
+      });
     } else {
       const prevSi = Number(c.solde_initial || 0);
       const delta = montant - prevSi;
@@ -383,18 +410,36 @@ bureauExtrasRouter.post(
     }
     if (mode === 'remboursement') {
       const today = new Date().toISOString().slice(0, 10);
-      store.versements_fournisseurs.push({
+      const caisseId = resolveCaisseId(req.body?.caisse_id);
+      const caisseNom = getCaisseNom(caisseId);
+      const vf = {
         id: store.nextId('versements_fournisseurs'),
         numero: prochainNumero(`VF-${today.replace(/-/g, '')}-`
         ),
         date_vers: today,
         fournisseur_id: f.id,
+        caisse_id: caisseId,
+        caisse_nom: caisseNom,
         montant,
         mode: String(req.body?.mode_reglement || 'Espèces'),
         reference: String(req.body?.motif || 'Règlement dette'),
         observations: String(req.body?.motif || ''),
-      });
+      };
+      store.versements_fournisseurs.push(vf);
       f.solde = Math.max(0, Number((f.solde - montant).toFixed(2)));
+      enregistrerMouvementCaisse({
+        caisse_id: caisseId,
+        sens: 'SORTIE',
+        type_operation: 'VERSEMENT_FOURNISSEUR',
+        montant,
+        mode: vf.mode,
+        document_type: 'versement_fournisseur',
+        document_id: vf.id,
+        document_numero: vf.numero,
+        tiers_nom: f.nom,
+        motif: vf.reference,
+        utilisateur: req.adminUser!.nom_complet,
+      });
     } else {
       const prevSi = Number(f.solde_initial || 0);
       const delta = montant - prevSi;
@@ -547,14 +592,23 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
     return;
   }
 
+  const oldDepotId = resolveDepotId(bon.depot_id);
+  const oldDepotNom = bon.depot_nom || getDepotNom(oldDepotId);
+  const nextDepotId = resolveDepotId(b.depot_id ?? bon.depot_id);
+  const nextDepotNom = getDepotNom(nextDepotId);
+  const oldCaisseId = resolveCaisseId(bon.caisse_id);
+  const nextCaisseId = resolveCaisseId(b.caisse_id ?? bon.caisse_id);
+  const nextCaisseNom = getCaisseNom(nextCaisseId);
+
   // Stock : le stock de l'ancien bon est restitué avant la nouvelle sortie.
   if (
     refuserSiStockInsuffisant(
       res,
       preparedNew.map((i) => ({ produitId: i.prod.id, quantite: i.qte })),
-      bon.statut !== 'Annulé'
+      bon.statut !== 'Annulé' && nextDepotId === oldDepotId
         ? bon.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
-        : []
+        : [],
+      nextDepotId
     )
   )
     return;
@@ -571,13 +625,14 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
     for (const oldL of bon.lignes) {
       const prod = store.produits.find((p) => p.id === oldL.produit_id);
       if (prod) {
-        const avant = prod.stock_actuel;
-        prod.stock_actuel = Number((avant + oldL.quantite).toFixed(4));
+        const inc = incrementerStock(prod, oldL.quantite, oldDepotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: oldDepotId,
+          depot_nom: oldDepotNom,
           type_mouvement: 'MODIF_VENTE_ANNUL',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: inc.avant,
+          stock_apres: inc.apres,
           cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
           document_type: 'bon_vente',
           document_id: bon.id,
@@ -590,13 +645,14 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
   }
 
   const newLignes = preparedNew.map((item) => {
-    const avant = item.prod.stock_actuel;
-    decrementerStock(item.prod, item.qte);
+    const dec = decrementerStock(item.prod, item.qte, nextDepotId);
     enregistrerMouvementStock({
       produit_id: item.prod.id,
+      depot_id: nextDepotId,
+      depot_nom: nextDepotNom,
       type_mouvement: 'VENTE',
-      stock_avant: avant,
-      stock_apres: item.prod.stock_actuel,
+      stock_avant: dec.avant,
+      stock_apres: dec.apres,
       cout_unitaire: item.prod.prix_moyen_pondere || item.prod.prix_achat,
       document_type: 'bon_vente',
       document_id: bon.id,
@@ -627,7 +683,73 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
     newClient.solde = Number((newClient.solde + reste).toFixed(2));
   }
 
+  const modeReg = b.mode_reglement !== undefined ? String(b.mode_reglement || 'Espèces') : bon.mode_reglement || 'Espèces';
+  if (bon.statut !== 'Annulé') {
+    if (bon.montant_verse > 0 && (oldCaisseId !== nextCaisseId || Math.abs(bon.montant_verse - montantVerse) > 0.005)) {
+      enregistrerMouvementCaisse({
+        caisse_id: oldCaisseId,
+        sens: 'SORTIE',
+        type_operation: 'MODIF_VENTE_ANNUL_CAISSE',
+        montant: bon.montant_verse,
+        mode: bon.mode_reglement || 'Espèces',
+        document_type: 'bon_vente',
+        document_id: bon.id,
+        document_numero: bon.numero,
+        tiers_nom: newClient.nom,
+        motif: `Régularisation modification ${bon.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
+      if (montantVerse > 0) {
+        enregistrerMouvementCaisse({
+          caisse_id: nextCaisseId,
+          sens: 'ENTREE',
+          type_operation: 'MODIF_VENTE_ENCAISSEMENT',
+          montant: montantVerse,
+          mode: modeReg,
+          document_type: 'bon_vente',
+          document_id: bon.id,
+          document_numero: bon.numero,
+          tiers_nom: newClient.nom,
+          motif: `Nouvel encaissement ${bon.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+      }
+    } else if (bon.montant_verse === 0 && montantVerse > 0) {
+      enregistrerMouvementCaisse({
+        caisse_id: nextCaisseId,
+        sens: 'ENTREE',
+        type_operation: 'VENTE_ENCAISSEMENT',
+        montant: montantVerse,
+        mode: modeReg,
+        document_type: 'bon_vente',
+        document_id: bon.id,
+        document_numero: bon.numero,
+        tiers_nom: newClient.nom,
+        motif: `Encaissement ${bon.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
+    }
+  } else if (montantVerse > 0) {
+    enregistrerMouvementCaisse({
+      caisse_id: nextCaisseId,
+      sens: 'ENTREE',
+      type_operation: 'VENTE_ENCAISSEMENT',
+      montant: montantVerse,
+      mode: modeReg,
+      document_type: 'bon_vente',
+      document_id: bon.id,
+      document_numero: bon.numero,
+      tiers_nom: newClient.nom,
+      motif: `Réactivation vente ${bon.numero}`,
+      utilisateur: req.adminUser!.nom_complet,
+    });
+  }
+
   bon.client_id = newClientId;
+  bon.depot_id = nextDepotId;
+  bon.depot_nom = nextDepotNom;
+  bon.caisse_id = nextCaisseId;
+  bon.caisse_nom = nextCaisseNom;
   bon.date_bon = dateBon;
   bon.lignes = newLignes;
   bon.remise_type = remiseType;
@@ -702,16 +824,19 @@ bureauExtrasRouter.delete(
       if (client && client.code !== 'CLT-COMPTOIR') {
         client.solde = Math.max(0, Number((client.solde - bon.reste_payer).toFixed(2)));
       }
+      const oldDepotId = resolveDepotId(bon.depot_id);
+      const oldDepotNom = bon.depot_nom || getDepotNom(oldDepotId);
       for (const l of bon.lignes) {
         const prod = store.produits.find((p) => p.id === l.produit_id);
         if (prod) {
-          const avant = prod.stock_actuel;
-          prod.stock_actuel = Number((avant + l.quantite).toFixed(4));
+          const inc = incrementerStock(prod, l.quantite, oldDepotId);
           enregistrerMouvementStock({
             produit_id: prod.id,
+            depot_id: oldDepotId,
+            depot_nom: oldDepotNom,
             type_mouvement: 'SUPPRESSION_VENTE',
-            stock_avant: avant,
-            stock_apres: prod.stock_actuel,
+            stock_avant: inc.avant,
+            stock_apres: inc.apres,
             cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
             document_type: 'bon_vente',
             document_id: bon.id,
@@ -720,6 +845,21 @@ bureauExtrasRouter.delete(
             utilisateur: req.adminUser!.nom_complet,
           });
         }
+      }
+      if (bon.montant_verse > 0) {
+        enregistrerMouvementCaisse({
+          caisse_id: bon.caisse_id,
+          sens: 'SORTIE',
+          type_operation: 'SUPPRESSION_VENTE',
+          montant: bon.montant_verse,
+          mode: bon.mode_reglement || 'Espèces',
+          document_type: 'bon_vente',
+          document_id: bon.id,
+          document_numero: bon.numero,
+          tiers_nom: client?.nom,
+          motif: `Suppression bon ${bon.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
       }
     }
     store.bons_vente.splice(idx, 1);
@@ -755,12 +895,19 @@ bureauExtrasRouter.put('/bons-achat/:id', checkPage('bons_achat'), (req: AdminRe
     return;
   }
 
+  const oldDepotId = resolveDepotId(ba.depot_id);
+  const oldDepotNom = ba.depot_nom || getDepotNom(oldDepotId);
+  const nextDepotId = resolveDepotId(b.depot_id ?? ba.depot_id);
+  const nextDepotNom = getDepotNom(nextDepotId);
+
   // Retirer l'ancien achat du stock n'est possible que si ces marchandises sont encore là.
   if (
     ba.statut !== 'Annulé' &&
     refuserSiStockInsuffisant(
       res,
-      ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+      ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite })),
+      [],
+      oldDepotId
     )
   )
     return;
@@ -771,13 +918,14 @@ bureauExtrasRouter.put('/bons-achat/:id', checkPage('bons_achat'), (req: AdminRe
     for (const l of ba.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
-        const avant = prod.stock_actuel;
-        decrementerStock(prod, l.quantite);
+        const dec = decrementerStock(prod, l.quantite, oldDepotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: oldDepotId,
+          depot_nom: oldDepotNom,
           type_mouvement: 'MODIF_ACHAT_ANNUL',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: dec.avant,
+          stock_apres: dec.apres,
           cout_unitaire: l.prix_unitaire,
           document_type: 'bon_achat',
           document_id: ba.id,
@@ -806,15 +954,15 @@ bureauExtrasRouter.put('/bons-achat/:id', checkPage('bons_achat'), (req: AdminRe
     totalHT += ht;
     totalTVA += tva;
     totalTTC += ttc;
-    const avant = prod.stock_actuel;
-    const newStock = Number((avant + qte).toFixed(4));
-    prod.stock_actuel = newStock;
+    const inc = incrementerStock(prod, qte, nextDepotId);
     prod.prix_achat = pu;
     enregistrerMouvementStock({
       produit_id: prod.id,
+      depot_id: nextDepotId,
+      depot_nom: nextDepotNom,
       type_mouvement: 'ACHAT',
-      stock_avant: avant,
-      stock_apres: newStock,
+      stock_avant: inc.avant,
+      stock_apres: inc.apres,
       cout_unitaire: pu,
       document_type: 'bon_achat',
       document_id: ba.id,
@@ -839,6 +987,8 @@ bureauExtrasRouter.put('/bons-achat/:id', checkPage('bons_achat'), (req: AdminRe
   const totalTTCFinal = Number(totalTTC.toFixed(2));
   fourn.solde = Number((fourn.solde + totalTTCFinal).toFixed(2));
   ba.fournisseur_id = fournId;
+  ba.depot_id = nextDepotId;
+  ba.depot_nom = nextDepotNom;
   ba.date_bon = dateBon;
   ba.total = totalTTCFinal;
   ba.observations = b.observations ?? ba.observations;
@@ -869,10 +1019,14 @@ bureauExtrasRouter.post(
       res.status(400).json({ detail: 'Déjà annulé.' });
       return;
     }
+    const depotId = resolveDepotId(ba.depot_id);
+    const depotNom = ba.depot_nom || getDepotNom(depotId);
     if (
       refuserSiStockInsuffisant(
         res,
-        ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+        ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite })),
+        [],
+        depotId
       )
     )
       return;
@@ -882,13 +1036,14 @@ bureauExtrasRouter.post(
     for (const l of ba.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
-        const avant = prod.stock_actuel;
-        decrementerStock(prod, l.quantite);
+        const dec = decrementerStock(prod, l.quantite, depotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: depotId,
+          depot_nom: depotNom,
           type_mouvement: 'ANNULATION_ACHAT',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: dec.avant,
+          stock_apres: dec.apres,
           cout_unitaire: l.prix_unitaire,
           document_type: 'bon_achat',
           document_id: ba.id,
@@ -912,11 +1067,15 @@ bureauExtrasRouter.delete('/bons-achat/:id', checkPage('bons_achat'), (req: Admi
     return;
   }
   const ba = store.bons_achat[idx];
+  const depotId = resolveDepotId(ba.depot_id);
+  const depotNom = ba.depot_nom || getDepotNom(depotId);
   if (
     ba.statut !== 'Annulé' &&
     refuserSiStockInsuffisant(
       res,
-      ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+      ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite })),
+      [],
+      depotId
     )
   )
     return;
@@ -926,13 +1085,14 @@ bureauExtrasRouter.delete('/bons-achat/:id', checkPage('bons_achat'), (req: Admi
     for (const l of ba.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
-        const avant = prod.stock_actuel;
-        decrementerStock(prod, l.quantite);
+        const dec = decrementerStock(prod, l.quantite, depotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: depotId,
+          depot_nom: depotNom,
           type_mouvement: 'SUPPRESSION_ACHAT',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: dec.avant,
+          stock_apres: dec.apres,
           cout_unitaire: l.prix_unitaire,
           document_type: 'bon_achat',
           document_id: ba.id,
@@ -1022,11 +1182,15 @@ bureauExtrasRouter.post(
     const numero = prochainNumero(`BV-${today.replace(/-/g, '')}-`
     );
 
+    const depotId = resolveDepotId(req.body?.depot_id);
+    const depotNom = getDepotNom(depotId);
+
     for (const l of cmd.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
-      if (!prod || prod.stock_actuel <= 0) continue;
+      const dispo = prod ? stockDe(prod.id, depotId) : 0;
+      if (!prod || dispo <= 0) continue;
       const demandPieces = l.quantite * (l.facteur_conversion || 1);
-      const qteReelle = Math.min(demandPieces, prod.stock_actuel);
+      const qteReelle = Math.min(demandPieces, dispo);
       if (qteReelle <= 0) continue;
       const tot = Number((qteReelle * l.prix_unitaire).toFixed(2));
       const tvaTaux = prod.tva || 0;
@@ -1068,19 +1232,22 @@ bureauExtrasRouter.post(
     if (
       refuserSiStockInsuffisant(
         res,
-        preparedAdj.map((i) => ({ produitId: i.prod.id, quantite: i.qteReelle }))
+        preparedAdj.map((i) => ({ produitId: i.prod.id, quantite: i.qteReelle })),
+        [],
+        depotId
       )
     )
       return;
 
     const lignesAjustees = preparedAdj.map((item) => {
-      const avant = item.prod.stock_actuel;
-      decrementerStock(item.prod, item.qteReelle);
+      const dec = decrementerStock(item.prod, item.qteReelle, depotId);
       enregistrerMouvementStock({
         produit_id: item.prod.id,
+        depot_id: depotId,
+        depot_nom: depotNom,
         type_mouvement: 'VENTE_PORTAIL_AJUSTEE',
-        stock_avant: avant,
-        stock_apres: item.prod.stock_actuel,
+        stock_avant: dec.avant,
+        stock_apres: dec.apres,
         cout_unitaire: item.prod.prix_moyen_pondere || item.prod.prix_achat,
         document_type: 'bon_vente',
         document_id: bonId,
@@ -1111,6 +1278,8 @@ bureauExtrasRouter.post(
       date_bon: today,
       client_id: client.id,
       vendeur_id: cmd.vendeur_id,
+      depot_id: depotId,
+      depot_nom: depotNom,
       total: Number(totalTTC.toFixed(2)),
       total_ht: Number(totalHT.toFixed(2)),
       tva_total: Number(totalTVA.toFixed(2)),
@@ -1239,13 +1408,17 @@ bureauExtrasRouter.post(
       res.status(400).json({ detail: 'Commande introuvable ou déjà traitée.' });
       return;
     }
+    const depotId = resolveDepotId(req.body?.depot_id);
+    const depotNom = getDepotNom(depotId);
     if (
       refuserSiStockInsuffisant(
         res,
         c.lignes.map((l) => ({
           produitId: l.produit_id,
           quantite: l.quantite * (l.facteur_conversion || 1),
-        }))
+        })),
+        [],
+        depotId
       )
     )
       return;
@@ -1253,14 +1426,15 @@ bureauExtrasRouter.post(
     for (const l of c.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
-        const avant = prod.stock_actuel;
         const qte = l.quantite * (l.facteur_conversion || 1);
-        decrementerStock(prod, qte);
+        const dec = decrementerStock(prod, qte, depotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: depotId,
+          depot_nom: depotNom,
           type_mouvement: 'VENTE_PROSPECT',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: dec.avant,
+          stock_apres: dec.apres,
           cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
           document_type: 'commande_prospect',
           document_id: c.id,
@@ -1300,24 +1474,28 @@ bureauExtrasRouter.get('/versements-unifies', checkPage('versements'), (_req, re
     clients: store.versements_clients
       .map((v) => ({
         ...v,
+        caisse_nom: v.caisse_nom || getCaisseNom(v.caisse_id),
         tiers_nom: store.clients.find((c) => c.id === v.client_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id),
     fournisseurs: store.versements_fournisseurs
       .map((v) => ({
         ...v,
+        caisse_nom: v.caisse_nom || getCaisseNom(v.caisse_id),
         tiers_nom: store.fournisseurs.find((f) => f.id === v.fournisseur_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id),
     prospects: store.versements_prospects
       .map((v) => ({
         ...v,
+        caisse_nom: v.caisse_nom || getCaisseNom(v.caisse_id),
         tiers_nom: store.prospects_clients.find((p) => p.id === v.prospect_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id),
     vendeurs: store.versements_vendeurs
       .map((v) => ({
         ...v,
+        caisse_nom: v.caisse_nom || getCaisseNom(v.caisse_id),
         tiers_nom: store.vendeurs.find((vd) => vd.id === v.vendeur_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id),
@@ -1326,6 +1504,8 @@ bureauExtrasRouter.get('/versements-unifies', checkPage('versements'), (_req, re
       fournisseurs: store.fournisseurs,
       prospects: store.prospects_clients,
       vendeurs: store.vendeurs.map(({ password_hash: _p, session_salt: _s, ...v }) => v),
+      caisses: store.caisses,
+      depots: store.depots,
     },
   });
 });
@@ -1346,6 +1526,8 @@ bureauExtrasRouter.post(
     const mode = String(b.mode || 'Espèces');
     const reference = b.reference || null;
     const observations = b.observations || null;
+    const caisseId = resolveCaisseId(b.caisse_id);
+    const caisseNom = getCaisseNom(caisseId);
 
     if (type === 'fournisseur') {
       const fourn = store.fournisseurs.find((f) => f.id === Number(b.tiers_id));
@@ -1359,6 +1541,8 @@ bureauExtrasRouter.post(
         ),
         date_vers: today,
         fournisseur_id: fourn.id,
+        caisse_id: caisseId,
+        caisse_nom: caisseNom,
         montant,
         mode,
         reference,
@@ -1366,6 +1550,19 @@ bureauExtrasRouter.post(
       };
       store.versements_fournisseurs.push(v);
       fourn.solde = Math.max(0, Number((fourn.solde - montant).toFixed(2)));
+      enregistrerMouvementCaisse({
+        caisse_id: caisseId,
+        sens: 'SORTIE',
+        type_operation: 'VERSEMENT_FOURNISSEUR',
+        montant,
+        mode,
+        document_type: 'versement_fournisseur',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: fourn.nom,
+        motif: reference || observations || `Règlement fournisseur ${fourn.nom}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
       res.status(201).json(v);
       return;
     }
@@ -1383,12 +1580,27 @@ bureauExtrasRouter.post(
         date_vers: today,
         prospect_id: prosp.id,
         vendeur_id: prosp.vendeur_id || null,
+        caisse_id: caisseId,
+        caisse_nom: caisseNom,
         montant,
         mode,
         reference,
       };
       store.versements_prospects.push(v);
       prosp.solde = Math.max(0, Number((prosp.solde - montant).toFixed(2)));
+      enregistrerMouvementCaisse({
+        caisse_id: caisseId,
+        sens: 'ENTREE',
+        type_operation: 'VERSEMENT_PROSPECT',
+        montant,
+        mode,
+        document_type: 'versement_prospect',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: prosp.nom,
+        motif: reference || `Encaissement prospect ${prosp.nom}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
       res.status(201).json(v);
       return;
     }
@@ -1409,6 +1621,8 @@ bureauExtrasRouter.post(
         ),
         date_vers: today,
         vendeur_id: vend.id,
+        caisse_id: caisseId,
+        caisse_nom: caisseNom,
         montant,
         mode,
         reference,
@@ -1418,6 +1632,19 @@ bureauExtrasRouter.post(
         date_creation: new Date().toISOString().replace('T', ' ').slice(0, 19),
       };
       store.versements_vendeurs.push(v);
+      enregistrerMouvementCaisse({
+        caisse_id: caisseId,
+        sens: 'ENTREE',
+        type_operation: 'VERSEMENT_VENDEUR',
+        montant,
+        mode,
+        document_type: 'versement_vendeur',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: vend.nom,
+        motif: reference || observations || `Remise recette vendeur ${vend.nom}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
       res.status(201).json(v);
       return;
     }
@@ -1433,6 +1660,8 @@ bureauExtrasRouter.post(
       ),
       date_vers: today,
       client_id: client.id,
+      caisse_id: caisseId,
+      caisse_nom: caisseNom,
       montant,
       mode,
       reference,
@@ -1440,6 +1669,19 @@ bureauExtrasRouter.post(
     };
     store.versements_clients.push(v);
     client.solde = Math.max(0, Number((client.solde - montant).toFixed(2)));
+    enregistrerMouvementCaisse({
+      caisse_id: caisseId,
+      sens: 'ENTREE',
+      type_operation: 'VERSEMENT_CLIENT',
+      montant,
+      mode,
+      document_type: 'versement_client',
+      document_id: v.id,
+      document_numero: v.numero,
+      tiers_nom: client.nom,
+      motif: reference || observations || `Encaissement client ${client.nom}`,
+      utilisateur: req.adminUser!.nom_complet,
+    });
     res.status(201).json(v);
   }
 );
@@ -1464,14 +1706,48 @@ bureauExtrasRouter.put(
         return;
       }
       const c = store.clients.find((x) => x.id === v.client_id);
+      const oldMontant = v.montant;
+      const oldCaisseId = resolveCaisseId(v.caisse_id);
+      const nextCaisseId = b.caisse_id !== undefined ? resolveCaisseId(b.caisse_id) : oldCaisseId;
+      const finalMontant = nextMontant !== undefined ? nextMontant : oldMontant;
       if (nextMontant !== undefined && c) {
-        c.solde = Math.max(0, Number((c.solde + v.montant - nextMontant).toFixed(2)));
+        c.solde = Math.max(0, Number((c.solde + oldMontant - nextMontant).toFixed(2)));
         v.montant = nextMontant;
       }
       if (b.date_vers) v.date_vers = String(b.date_vers);
       if (b.mode) v.mode = String(b.mode);
       if (b.reference !== undefined) v.reference = b.reference || null;
       if (b.observations !== undefined) v.observations = b.observations || null;
+      v.caisse_id = nextCaisseId;
+      v.caisse_nom = getCaisseNom(nextCaisseId);
+      if (oldCaisseId !== nextCaisseId || Math.abs(oldMontant - finalMontant) > 0.005) {
+        enregistrerMouvementCaisse({
+          caisse_id: oldCaisseId,
+          sens: 'SORTIE',
+          type_operation: 'MODIF_VERSEMENT_ANNUL',
+          montant: oldMontant,
+          mode: v.mode,
+          document_type: 'versement_client',
+          document_id: v.id,
+          document_numero: v.numero,
+          tiers_nom: c?.nom,
+          motif: `Modification versement ${v.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+        enregistrerMouvementCaisse({
+          caisse_id: nextCaisseId,
+          sens: 'ENTREE',
+          type_operation: 'VERSEMENT_CLIENT',
+          montant: finalMontant,
+          mode: v.mode,
+          document_type: 'versement_client',
+          document_id: v.id,
+          document_numero: v.numero,
+          tiers_nom: c?.nom,
+          motif: `Nouveau montant versement ${v.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+      }
       res.json(v);
       return;
     }
@@ -1482,14 +1758,48 @@ bureauExtrasRouter.put(
         return;
       }
       const f = store.fournisseurs.find((x) => x.id === v.fournisseur_id);
+      const oldMontant = v.montant;
+      const oldCaisseId = resolveCaisseId(v.caisse_id);
+      const nextCaisseId = b.caisse_id !== undefined ? resolveCaisseId(b.caisse_id) : oldCaisseId;
+      const finalMontant = nextMontant !== undefined ? nextMontant : oldMontant;
       if (nextMontant !== undefined && f) {
-        f.solde = Math.max(0, Number((f.solde + v.montant - nextMontant).toFixed(2)));
+        f.solde = Math.max(0, Number((f.solde + oldMontant - nextMontant).toFixed(2)));
         v.montant = nextMontant;
       }
       if (b.date_vers) v.date_vers = String(b.date_vers);
       if (b.mode) v.mode = String(b.mode);
       if (b.reference !== undefined) v.reference = b.reference || null;
       if (b.observations !== undefined) v.observations = b.observations || null;
+      v.caisse_id = nextCaisseId;
+      v.caisse_nom = getCaisseNom(nextCaisseId);
+      if (oldCaisseId !== nextCaisseId || Math.abs(oldMontant - finalMontant) > 0.005) {
+        enregistrerMouvementCaisse({
+          caisse_id: oldCaisseId,
+          sens: 'ENTREE',
+          type_operation: 'MODIF_VERSEMENT_ANNUL',
+          montant: oldMontant,
+          mode: v.mode,
+          document_type: 'versement_fournisseur',
+          document_id: v.id,
+          document_numero: v.numero,
+          tiers_nom: f?.nom,
+          motif: `Modification versement ${v.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+        enregistrerMouvementCaisse({
+          caisse_id: nextCaisseId,
+          sens: 'SORTIE',
+          type_operation: 'VERSEMENT_FOURNISSEUR',
+          montant: finalMontant,
+          mode: v.mode,
+          document_type: 'versement_fournisseur',
+          document_id: v.id,
+          document_numero: v.numero,
+          tiers_nom: f?.nom,
+          motif: `Nouveau montant versement ${v.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+      }
       res.json(v);
       return;
     }
@@ -1500,13 +1810,47 @@ bureauExtrasRouter.put(
         return;
       }
       const p = store.prospects_clients.find((x) => x.id === v.prospect_id);
+      const oldMontant = v.montant;
+      const oldCaisseId = resolveCaisseId(v.caisse_id);
+      const nextCaisseId = b.caisse_id !== undefined ? resolveCaisseId(b.caisse_id) : oldCaisseId;
+      const finalMontant = nextMontant !== undefined ? nextMontant : oldMontant;
       if (nextMontant !== undefined && p) {
-        p.solde = Math.max(0, Number((p.solde + v.montant - nextMontant).toFixed(2)));
+        p.solde = Math.max(0, Number((p.solde + oldMontant - nextMontant).toFixed(2)));
         v.montant = nextMontant;
       }
       if (b.date_vers) v.date_vers = String(b.date_vers);
       if (b.mode) v.mode = String(b.mode);
       if (b.reference !== undefined) v.reference = b.reference || null;
+      v.caisse_id = nextCaisseId;
+      v.caisse_nom = getCaisseNom(nextCaisseId);
+      if (oldCaisseId !== nextCaisseId || Math.abs(oldMontant - finalMontant) > 0.005) {
+        enregistrerMouvementCaisse({
+          caisse_id: oldCaisseId,
+          sens: 'SORTIE',
+          type_operation: 'MODIF_VERSEMENT_ANNUL',
+          montant: oldMontant,
+          mode: v.mode,
+          document_type: 'versement_prospect',
+          document_id: v.id,
+          document_numero: v.numero,
+          tiers_nom: p?.nom,
+          motif: `Modification versement ${v.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+        enregistrerMouvementCaisse({
+          caisse_id: nextCaisseId,
+          sens: 'ENTREE',
+          type_operation: 'VERSEMENT_PROSPECT',
+          montant: finalMontant,
+          mode: v.mode,
+          document_type: 'versement_prospect',
+          document_id: v.id,
+          document_numero: v.numero,
+          tiers_nom: p?.nom,
+          motif: `Nouveau montant versement ${v.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+      }
       res.json(v);
       return;
     }
@@ -1515,11 +1859,46 @@ bureauExtrasRouter.put(
       res.status(404).json({ detail: 'Versement introuvable.' });
       return;
     }
+    const vend = store.vendeurs.find((x) => x.id === v.vendeur_id);
+    const oldMontant = v.montant;
+    const oldCaisseId = resolveCaisseId(v.caisse_id);
+    const nextCaisseId = b.caisse_id !== undefined ? resolveCaisseId(b.caisse_id) : oldCaisseId;
+    const finalMontant = nextMontant !== undefined ? nextMontant : oldMontant;
     if (nextMontant !== undefined) v.montant = nextMontant;
     if (b.date_vers) v.date_vers = String(b.date_vers);
     if (b.mode) v.mode = String(b.mode);
     if (b.reference !== undefined) v.reference = b.reference || null;
     if (b.observations !== undefined) v.observations = b.observations || null;
+    v.caisse_id = nextCaisseId;
+    v.caisse_nom = getCaisseNom(nextCaisseId);
+    if (v.statut !== 'Annulé' && (oldCaisseId !== nextCaisseId || Math.abs(oldMontant - finalMontant) > 0.005)) {
+      enregistrerMouvementCaisse({
+        caisse_id: oldCaisseId,
+        sens: 'SORTIE',
+        type_operation: 'MODIF_VERSEMENT_ANNUL',
+        montant: oldMontant,
+        mode: v.mode,
+        document_type: 'versement_vendeur',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: vend?.nom,
+        motif: `Modification versement ${v.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
+      enregistrerMouvementCaisse({
+        caisse_id: nextCaisseId,
+        sens: 'ENTREE',
+        type_operation: 'VERSEMENT_VENDEUR',
+        montant: finalMontant,
+        mode: v.mode,
+        document_type: 'versement_vendeur',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: vend?.nom,
+        motif: `Nouveau montant versement ${v.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
+    }
     res.json(v);
   }
 );
@@ -1540,6 +1919,19 @@ bureauExtrasRouter.delete(
       const v = store.versements_clients[idx];
       const c = store.clients.find((x) => x.id === v.client_id);
       if (c) c.solde = Number((c.solde + v.montant).toFixed(2));
+      enregistrerMouvementCaisse({
+        caisse_id: v.caisse_id,
+        sens: 'SORTIE',
+        type_operation: 'SUPPRESSION_VERSEMENT',
+        montant: v.montant,
+        mode: v.mode,
+        document_type: 'versement_client',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: c?.nom,
+        motif: `Suppression versement ${v.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
       store.versements_clients.splice(idx, 1);
       res.json({ ok: true });
       return;
@@ -1553,6 +1945,19 @@ bureauExtrasRouter.delete(
       const v = store.versements_fournisseurs[idx];
       const f = store.fournisseurs.find((x) => x.id === v.fournisseur_id);
       if (f) f.solde = Number((f.solde + v.montant).toFixed(2));
+      enregistrerMouvementCaisse({
+        caisse_id: v.caisse_id,
+        sens: 'ENTREE',
+        type_operation: 'SUPPRESSION_VERSEMENT',
+        montant: v.montant,
+        mode: v.mode,
+        document_type: 'versement_fournisseur',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: f?.nom,
+        motif: `Suppression versement ${v.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
       store.versements_fournisseurs.splice(idx, 1);
       res.json({ ok: true });
       return;
@@ -1566,6 +1971,19 @@ bureauExtrasRouter.delete(
       const v = store.versements_prospects[idx];
       const p = store.prospects_clients.find((x) => x.id === v.prospect_id);
       if (p) p.solde = Number((p.solde + v.montant).toFixed(2));
+      enregistrerMouvementCaisse({
+        caisse_id: v.caisse_id,
+        sens: 'SORTIE',
+        type_operation: 'SUPPRESSION_VERSEMENT',
+        montant: v.montant,
+        mode: v.mode,
+        document_type: 'versement_prospect',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: p?.nom,
+        motif: `Suppression versement ${v.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
       store.versements_prospects.splice(idx, 1);
       res.json({ ok: true });
       return;
@@ -1574,6 +1992,23 @@ bureauExtrasRouter.delete(
     if (idx === -1) {
       res.status(404).json({ detail: 'Versement introuvable.' });
       return;
+    }
+    const v = store.versements_vendeurs[idx];
+    if (v.statut !== 'Annulé') {
+      const vend = store.vendeurs.find((x) => x.id === v.vendeur_id);
+      enregistrerMouvementCaisse({
+        caisse_id: v.caisse_id,
+        sens: 'SORTIE',
+        type_operation: 'SUPPRESSION_VERSEMENT',
+        montant: v.montant,
+        mode: v.mode,
+        document_type: 'versement_vendeur',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: vend?.nom,
+        motif: `Suppression versement ${v.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
     }
     store.versements_vendeurs.splice(idx, 1);
     res.json({ ok: true });
@@ -1592,6 +2027,22 @@ bureauExtrasRouter.post(
     if (!v) {
       res.status(404).json({ detail: 'Versement introuvable.' });
       return;
+    }
+    if (v.statut !== 'Annulé') {
+      const vend = store.vendeurs.find((x) => x.id === v.vendeur_id);
+      enregistrerMouvementCaisse({
+        caisse_id: v.caisse_id,
+        sens: 'SORTIE',
+        type_operation: 'ANNULATION_VERSEMENT_VENDEUR',
+        montant: v.montant,
+        mode: v.mode,
+        document_type: 'versement_vendeur',
+        document_id: v.id,
+        document_numero: v.numero,
+        tiers_nom: vend?.nom,
+        motif: `Annulation versement ${v.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
     }
     v.statut = 'Annulé';
     res.json(v);
@@ -1903,6 +2354,7 @@ bureauExtrasRouter.get('/retours', checkPage('retours'), (req, res) => {
       store.retours_achat
         .map((r) => ({
           ...r,
+          depot_nom: r.depot_nom || getDepotNom(r.depot_id),
           tiers_nom:
             store.fournisseurs.find((f) => f.id === r.fournisseur_id)?.nom || '',
         }))
@@ -1914,6 +2366,7 @@ bureauExtrasRouter.get('/retours', checkPage('retours'), (req, res) => {
     store.retours_vente
       .map((r) => ({
         ...r,
+        depot_nom: r.depot_nom || getDepotNom(r.depot_id),
         tiers_nom: store.clients.find((c) => c.id === r.client_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id)
@@ -1931,6 +2384,8 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     res.status(400).json({ detail: 'Ajoutez au moins une ligne de retour.' });
     return;
   }
+  const depotId = resolveDepotId(b.depot_id);
+  const depotNom = getDepotNom(depotId);
 
   if (kind === 'achat') {
     const fourn = store.fournisseurs.find((f) => f.id === tiersId);
@@ -1945,7 +2400,9 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
           const prod = store.produits.find((p) => p.id === Number(l.produit_id));
           const qte = Number(l.quantite || 0);
           return prod && qte > 0 ? [{ produitId: prod.id, quantite: qte }] : [];
-        })
+        }),
+        [],
+        depotId
       )
     )
       return;
@@ -1964,13 +2421,14 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
       const tva = Number(((ht * Number(prod.tva || 0)) / 100).toFixed(2));
       const tot = Number((ht + tva).toFixed(2));
       total += tot;
-      const avant = prod.stock_actuel;
-      decrementerStock(prod, qte);
+      const dec = decrementerStock(prod, qte, depotId);
       enregistrerMouvementStock({
         produit_id: prod.id,
+        depot_id: depotId,
+        depot_nom: depotNom,
         type_mouvement: 'RETOUR_ACHAT',
-        stock_avant: avant,
-        stock_apres: prod.stock_actuel,
+        stock_avant: dec.avant,
+        stock_apres: dec.apres,
         cout_unitaire: pu,
         document_type: 'retour_achat',
         document_id: id,
@@ -1996,6 +2454,8 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
       date_retour: today,
       bon_achat_id: b.bon_id ? Number(b.bon_id) : null,
       fournisseur_id: fourn.id,
+      depot_id: depotId,
+      depot_nom: depotNom,
       total: Number(total.toFixed(2)),
       motif: b.motif || null,
       observations: b.observations || null,
@@ -2025,13 +2485,14 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     if (qte <= 0) continue;
     const tot = Number((qte * pu).toFixed(2));
     total += tot;
-    const avant = prod.stock_actuel;
-    prod.stock_actuel = Number((avant + qte).toFixed(4));
+    const inc = incrementerStock(prod, qte, depotId);
     enregistrerMouvementStock({
       produit_id: prod.id,
+      depot_id: depotId,
+      depot_nom: depotNom,
       type_mouvement: 'RETOUR_VENTE',
-      stock_avant: avant,
-      stock_apres: prod.stock_actuel,
+      stock_avant: inc.avant,
+      stock_apres: inc.apres,
       cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
       document_type: 'retour_vente',
       document_id: id,
@@ -2059,6 +2520,8 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     date_retour: today,
     bon_vente_id: b.bon_id ? Number(b.bon_id) : null,
     client_id: client.id,
+    depot_id: depotId,
+    depot_nom: depotNom,
     total: Number(total.toFixed(2)),
     motif: b.motif || null,
     observations: b.observations || null,
@@ -2100,11 +2563,12 @@ bureauExtrasRouter.delete(
         return;
       }
       const r = store.retours_achat[idx];
+      const depotId = resolveDepotId(r.depot_id);
       const f = store.fournisseurs.find((x) => x.id === r.fournisseur_id);
       if (f) f.solde = Number((f.solde + r.total).toFixed(2));
       for (const l of r.lignes) {
         const p = store.produits.find((x) => x.id === l.produit_id);
-        if (p) p.stock_actuel = Number((p.stock_actuel + l.quantite).toFixed(4));
+        if (p) incrementerStock(p, l.quantite, depotId);
       }
       store.retours_achat.splice(idx, 1);
       res.json({ ok: true });
@@ -2116,10 +2580,13 @@ bureauExtrasRouter.delete(
       return;
     }
     const r = store.retours_vente[idx];
+    const depotId = resolveDepotId(r.depot_id);
     if (
       refuserSiStockInsuffisant(
         res,
-        r.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+        r.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite })),
+        [],
+        depotId
       )
     )
       return;
@@ -2127,7 +2594,7 @@ bureauExtrasRouter.delete(
     if (c && c.code !== 'CLT-COMPTOIR') c.solde = Number((c.solde + r.total).toFixed(2));
     for (const l of r.lignes) {
       const p = store.produits.find((x) => x.id === l.produit_id);
-      if (p) decrementerStock(p, l.quantite);
+      if (p) decrementerStock(p, l.quantite, depotId);
     }
     store.retours_vente.splice(idx, 1);
     res.json({ ok: true });
@@ -2264,16 +2731,19 @@ bureauExtrasRouter.post(
       return;
     }
     chg.statut = 'Annulé';
+    const chgDepotId = resolveDepotId(chg.depot_id);
+    const chgDepotNom = chg.depot_nom || getDepotNom(chgDepotId);
     for (const l of chg.lignes) {
       const p = store.produits.find((pr) => pr.id === l.produit_id);
       if (p) {
-        const avant = p.stock_actuel;
-        p.stock_actuel = Number((avant + l.quantite_pieces).toFixed(4));
+        const inc = incrementerStock(p, l.quantite_pieces, chgDepotId);
         enregistrerMouvementStock({
           produit_id: p.id,
+          depot_id: chgDepotId,
+          depot_nom: chgDepotNom,
           type_mouvement: 'ANNULATION_CHARGEMENT',
-          stock_avant: avant,
-          stock_apres: p.stock_actuel,
+          stock_avant: inc.avant,
+          stock_apres: inc.apres,
           cout_unitaire: p.prix_moyen_pondere || p.prix_achat,
           document_type: 'bon_chargement',
           document_id: chg.id,
@@ -2317,6 +2787,7 @@ bureauExtrasRouter.get('/dechargements', checkPage('chargements'), (_req, res) =
     store.dechargements_camion
       .map((d) => ({
         ...d,
+        depot_nom: d.depot_nom || getDepotNom(d.depot_id),
         vendeur_nom: store.vendeurs.find((v) => v.id === d.vendeur_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id)
@@ -2344,6 +2815,8 @@ bureauExtrasRouter.post('/dechargements', checkPage('chargements'), (req: AdminR
   const id = store.nextId('dechargements_camion');
   const numero = prochainNumero(`DEC-${today.replace(/-/g, '')}-`
   );
+  const depotId = resolveDepotId(b.depot_id);
+  const depotNom = getDepotNom(depotId);
   const lignes = lignesIn.map((l: any) => {
     const prod = store.produits.find((p) => p.id === Number(l.produit_id));
     const sc = store.stock_camion_vendeur.find(
@@ -2365,6 +2838,8 @@ bureauExtrasRouter.post('/dechargements', checkPage('chargements'), (req: AdminR
     numero,
     date_dechargement: today,
     vendeur_id: vendeurId,
+    depot_id: depotId,
+    depot_nom: depotNom,
     statut: 'En attente',
     observations: b.observations || null,
     lignes,
@@ -2387,16 +2862,21 @@ bureauExtrasRouter.post(
       return;
     }
     const vendeur = store.vendeurs.find((v) => v.id === dec.vendeur_id);
+    const targetDepotId = resolveDepotId(req.body?.depot_id ?? dec.depot_id);
+    const targetDepotNom = getDepotNom(targetDepotId);
+    dec.depot_id = targetDepotId;
+    dec.depot_nom = targetDepotNom;
     for (const l of dec.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod && l.reel_pieces > 0) {
-        const avant = prod.stock_actuel;
-        prod.stock_actuel = Number((avant + l.reel_pieces).toFixed(4));
+        const inc = incrementerStock(prod, l.reel_pieces, targetDepotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: targetDepotId,
+          depot_nom: targetDepotNom,
           type_mouvement: 'DECHARGEMENT_CAMION',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: inc.avant,
+          stock_apres: inc.apres,
           cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
           document_type: 'dechargement',
           document_id: dec.id,
@@ -2448,6 +2928,7 @@ bureauExtrasRouter.get('/retours-vendeurs', checkPage('retours_vendeur'), (_req,
     retours: store.retours_vendeur
       .map((r) => ({
         ...r,
+        depot_nom: r.depot_nom || getDepotNom(r.depot_id),
         vendeur_nom: store.vendeurs.find((v) => v.id === r.vendeur_id)?.nom || '',
       }))
       .sort((a, b) => b.id - a.id),
@@ -2472,6 +2953,8 @@ bureauExtrasRouter.post('/retours-vendeurs', checkPage('retours_vendeur'), (req:
   const id = store.nextId('retours_vendeur');
   const numero = prochainNumero(`RTV-${today.replace(/-/g, '')}-`
   );
+  const depotId = resolveDepotId(b.depot_id);
+  const depotNom = getDepotNom(depotId);
   let valeurTotale = 0;
   const lignes = lignesIn.map((l: any) => {
     const prod = store.produits.find((p) => p.id === Number(l.produit_id));
@@ -2496,6 +2979,8 @@ bureauExtrasRouter.post('/retours-vendeurs', checkPage('retours_vendeur'), (req:
     numero,
     date_retour: today,
     vendeur_id: vendeurId,
+    depot_id: depotId,
+    depot_nom: depotNom,
     motif: String(b.motif || 'INVENDU'),
     decision: b.decision || 'VENDABLE',
     imputation: b.imputation || 'ENTREPRISE',
@@ -2523,6 +3008,10 @@ bureauExtrasRouter.post(
     }
     const decision = (req.body?.decision || rv.decision) as 'VENDABLE' | 'CASSE' | 'FOURNISSEUR';
     const imputation = (req.body?.imputation || rv.imputation) as 'ENTREPRISE' | 'VENDEUR';
+    const targetDepotId = resolveDepotId(req.body?.depot_id ?? rv.depot_id);
+    const targetDepotNom = getDepotNom(targetDepotId);
+    rv.depot_id = targetDepotId;
+    rv.depot_nom = targetDepotNom;
     const ruptureCamion = ruptureStockCamion(
       rv.lignes.map((l) => ({
         sc: store.stock_camion_vendeur.find(
@@ -2540,13 +3029,14 @@ bureauExtrasRouter.post(
     for (const l of rv.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod && decision === 'VENDABLE') {
-        const avant = prod.stock_actuel;
-        prod.stock_actuel = Number((avant + l.quantite_pieces).toFixed(4));
+        const inc = incrementerStock(prod, l.quantite_pieces, targetDepotId);
         enregistrerMouvementStock({
           produit_id: prod.id,
+          depot_id: targetDepotId,
+          depot_nom: targetDepotNom,
           type_mouvement: 'RETOUR_VENDEUR',
-          stock_avant: avant,
-          stock_apres: prod.stock_actuel,
+          stock_avant: inc.avant,
+          stock_apres: inc.apres,
           cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
           document_type: 'retour_vendeur',
           document_id: rv.id,
@@ -3692,10 +4182,18 @@ bureauExtrasRouter.post(
       return;
     }
 
+    const depotId = resolveDepotId(b.depot_id);
+    const depotNom = getDepotNom(depotId);
+    const caisseId = resolveCaisseId(b.caisse_id);
+    const caisseNom = getCaisseNom(caisseId);
+    const sessionOuverte = getSessionOuverte(caisseId);
+
     if (
       refuserSiStockInsuffisant(
         res,
-        dv.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+        dv.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite })),
+        [],
+        depotId
       )
     )
       return;
@@ -3708,13 +4206,14 @@ bureauExtrasRouter.post(
     const lignesBon: LigneVente[] = [];
     for (const l of dv.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id)!;
-      const avant = prod.stock_actuel;
-      decrementerStock(prod, l.quantite);
+      const dec = decrementerStock(prod, l.quantite, depotId);
       enregistrerMouvementStock({
         produit_id: prod.id,
+        depot_id: depotId,
+        depot_nom: depotNom,
         type_mouvement: 'VENTE',
-        stock_avant: avant,
-        stock_apres: prod.stock_actuel,
+        stock_avant: dec.avant,
+        stock_apres: dec.apres,
         cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
         pmp_apres: prod.prix_moyen_pondere,
         document_type: 'bon_vente',
@@ -3747,6 +4246,7 @@ bureauExtrasRouter.post(
     }
 
     if (montantVerse > 0) {
+      const modeReg = String(b.mode_reglement || 'Espèces');
       store.versements_clients.push({
         id: store.nextId('versements_clients'),
         numero: prochainNumero(`VC-${today.replace(/-/g, '')}-`
@@ -3754,10 +4254,25 @@ bureauExtrasRouter.post(
         date_vers: today,
         client_id: client.id,
         vendeur_id: dv.vendeur_id ?? null,
+        caisse_id: caisseId,
+        caisse_nom: caisseNom,
         montant: montantVerse,
-        mode: String(b.mode_reglement || 'Espèces'),
+        mode: modeReg,
         reference: numeroBon,
         observations: `Règlement à la conversion du devis ${dv.numero}`,
+      });
+      enregistrerMouvementCaisse({
+        caisse_id: caisseId,
+        sens: 'ENTREE',
+        type_operation: 'VENTE_ENCAISSEMENT',
+        montant: montantVerse,
+        mode: modeReg,
+        document_type: 'bon_vente',
+        document_id: bonId,
+        document_numero: numeroBon,
+        tiers_nom: client.nom,
+        motif: `Règlement à la conversion du devis ${dv.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
       });
     }
 
@@ -3767,6 +4282,11 @@ bureauExtrasRouter.post(
       date_bon: today,
       client_id: client.id,
       vendeur_id: dv.vendeur_id ?? null,
+      depot_id: depotId,
+      depot_nom: depotNom,
+      caisse_id: caisseId,
+      caisse_nom: caisseNom,
+      session_caisse_id: sessionOuverte?.id ?? null,
       total: totalTTC,
       total_ht: Number(dv.total_ht.toFixed(2)),
       tva_total: Number(dv.tva_total.toFixed(2)),

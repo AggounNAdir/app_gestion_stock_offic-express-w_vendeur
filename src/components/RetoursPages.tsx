@@ -6,6 +6,7 @@ export function RetoursPage({ token }: { token: string }) {
   const [rows, setRows] = useState<any[]>([]);
   const [tiersList, setTiersList] = useState<any[]>([]);
   const [produits, setProduits] = useState<any[]>([]);
+  const [depots, setDepots] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -18,6 +19,7 @@ export function RetoursPage({ token }: { token: string }) {
 
   const [form, setForm] = useState({
     tiers_id: 0,
+    depot_id: 0,
     date_retour: new Date().toISOString().slice(0, 10),
     motif: 'Produit endommagé',
     observations: '',
@@ -30,17 +32,19 @@ export function RetoursPage({ token }: { token: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [retRows, tiers, prods] = await Promise.all([
+      const [retRows, tiers, prods, deps] = await Promise.all([
         apiFetch<any[]>(`/api/bureau/retours?type=${retourType}`, { token }),
         apiFetch<any[]>(
           retourType === 'vente' ? '/api/bureau/clients' : '/api/bureau/fournisseurs',
           { token }
         ),
         apiFetch<any[]>('/api/bureau/produits', { token }),
+        apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
       ]);
       setRows(retRows);
       setTiersList(tiers);
       setProduits(prods);
+      setDepots((Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur chargement');
     } finally {
@@ -57,8 +61,10 @@ export function RetoursPage({ token }: { token: string }) {
   const openCreate = () => {
     const firstTiers = tiersList[0]?.id || 0;
     const firstProd = produits[0];
+    const defDep = depots.find((d) => d.est_principal === 1) || depots[0];
     setForm({
       tiers_id: firstTiers,
+      depot_id: defDep?.id || 0,
       date_retour: new Date().toISOString().slice(0, 10),
       motif: 'Produit endommagé',
       observations: '',
@@ -87,6 +93,7 @@ export function RetoursPage({ token }: { token: string }) {
         body: JSON.stringify({
           type: retourType,
           ...form,
+          depot_id: form.depot_id || undefined,
           lignes,
         }),
       });
@@ -213,6 +220,11 @@ export function RetoursPage({ token }: { token: string }) {
               <tr key={r.id}>
                 <td>
                   <strong>{r.numero}</strong>
+                  {r.depot_nom && (
+                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                      🏭 {r.depot_nom}
+                    </div>
+                  )}
                 </td>
                 <td>{r.date_retour}</td>
                 <td>{r.tiers_nom}</td>
@@ -329,6 +341,24 @@ export function RetoursPage({ token }: { token: string }) {
                     }
                   />
                 </div>
+                {depots.length > 0 && (
+                  <div className="form-field">
+                    <label>Dépôt concerné</label>
+                    <select
+                      className="select"
+                      value={form.depot_id}
+                      onChange={(e) =>
+                        setForm({ ...form, depot_id: Number(e.target.value) })
+                      }
+                    >
+                      {depots.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               {lignes.map((l, idx) => (
@@ -551,6 +581,7 @@ export function RetoursVendeursPage({ token }: { token: string }) {
   });
   const [vendeurs, setVendeurs] = useState<any[]>([]);
   const [produits, setProduits] = useState<any[]>([]);
+  const [depots, setDepots] = useState<any[]>([]);
   const [statutFilter, setStatutFilter] = useState('Tous');
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -558,10 +589,12 @@ export function RetoursVendeursPage({ token }: { token: string }) {
   const [detailRv, setDetailRv] = useState<any>(null);
   const [confirmDecision, setConfirmDecision] = useState<'VENDABLE' | 'CASSE' | 'FOURNISSEUR'>('VENDABLE');
   const [confirmImputation, setConfirmImputation] = useState<'ENTREPRISE' | 'VENDEUR'>('ENTREPRISE');
+  const [confirmDepotId, setConfirmDepotId] = useState<number>(0);
   const [showCreate, setShowCreate] = useState(false);
   const [newForm, setNewForm] = useState({
     vendeur_id: 1,
     produit_id: 1,
+    depot_id: 0,
     quantite_colis: '2',
     motif: 'INVENDU',
     observations: '',
@@ -570,17 +603,25 @@ export function RetoursVendeursPage({ token }: { token: string }) {
   const load = async () => {
     setError(null);
     try {
-      const [res, vends, prods] = await Promise.all([
+      const [res, vends, prods, deps] = await Promise.all([
         apiFetch<{ valeur_depot_achat: number; retours: any[] }>(
           '/api/bureau/retours-vendeurs',
           { token }
         ),
         apiFetch<any[]>('/api/bureau/vendeurs', { token }),
         apiFetch<any[]>('/api/bureau/produits', { token }),
+        apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
       ]);
       setData(res);
       setVendeurs(vends);
       setProduits(prods);
+      const actifsDeps = (Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1);
+      setDepots(actifsDeps);
+      const defDep = actifsDeps.find((d) => d.est_principal === 1) || actifsDeps[0];
+      if (defDep) {
+        setConfirmDepotId((prev) => prev || defDep.id);
+        setNewForm((prev) => ({ ...prev, depot_id: prev.depot_id || defDep.id }));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur chargement');
     }
@@ -598,6 +639,7 @@ export function RetoursVendeursPage({ token }: { token: string }) {
         body: JSON.stringify({
           decision: confirmDecision,
           imputation: confirmImputation,
+          depot_id: confirmDepotId || undefined,
         }),
       });
       setDetailRv(null);
@@ -630,6 +672,7 @@ export function RetoursVendeursPage({ token }: { token: string }) {
         token,
         body: JSON.stringify({
           vendeur_id: newForm.vendeur_id,
+          depot_id: newForm.depot_id || undefined,
           motif: newForm.motif,
           observations: newForm.observations,
           lignes: [
@@ -666,9 +709,11 @@ export function RetoursVendeursPage({ token }: { token: string }) {
           <button
             className="btn btn-green"
             onClick={() => {
+              const defDep = depots.find((d) => d.est_principal === 1) || depots[0];
               setNewForm({
                 vendeur_id: vendeurs[0]?.id || 1,
                 produit_id: produits[0]?.id || 1,
+                depot_id: defDep?.id || 0,
                 quantite_colis: '2',
                 motif: 'INVENDU',
                 observations: '',
@@ -747,6 +792,8 @@ export function RetoursVendeursPage({ token }: { token: string }) {
                     onClick={() => {
                       setConfirmDecision(r.decision || 'VENDABLE');
                       setConfirmImputation(r.imputation || 'ENTREPRISE');
+                      const defDep = depots.find((d) => d.est_principal === 1) || depots[0];
+                      setConfirmDepotId(Number(r.depot_id || defDep?.id || 0));
                       setDetailRv(r);
                     }}
                   >
@@ -760,6 +807,8 @@ export function RetoursVendeursPage({ token }: { token: string }) {
                         onClick={() => {
                           setConfirmDecision(r.decision || 'VENDABLE');
                           setConfirmImputation(r.imputation || 'ENTREPRISE');
+                          const defDep = depots.find((d) => d.est_principal === 1) || depots[0];
+                          setConfirmDepotId(Number(r.depot_id || defDep?.id || 0));
                           setDetailRv(r);
                         }}
                       >
@@ -851,6 +900,22 @@ export function RetoursVendeursPage({ token }: { token: string }) {
                     <option value="VENDEUR">Imputée au vendeur</option>
                   </select>
                 </div>
+                {depots.length > 0 && confirmDecision === 'VENDABLE' && (
+                  <div className="form-field">
+                    <label>Dépôt de réintégration</label>
+                    <select
+                      className="select"
+                      value={confirmDepotId}
+                      onChange={(e) => setConfirmDepotId(Number(e.target.value))}
+                    >
+                      {depots.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             )}
 
@@ -919,6 +984,24 @@ export function RetoursVendeursPage({ token }: { token: string }) {
                   ))}
                 </select>
               </div>
+              {depots.length > 0 && (
+                <div className="form-field">
+                  <label>Dépôt de réception</label>
+                  <select
+                    className="select"
+                    value={newForm.depot_id}
+                    onChange={(e) =>
+                      setNewForm({ ...newForm, depot_id: Number(e.target.value) })
+                    }
+                  >
+                    {depots.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="form-grid">
                 <div className="form-field">
                   <label>Qté (Colis)</label>

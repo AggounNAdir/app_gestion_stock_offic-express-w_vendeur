@@ -16,14 +16,18 @@ export function VendeursPage({ token }: { token: string }) {
   const [vForm, setVForm] = useState({ code: '', nom: '', tel: '', password: '' });
 
   const [showVersModal, setShowVersModal] = useState(false);
+  const [caisses, setCaisses] = useState<any[]>([]);
+  const [depots, setDepots] = useState<any[]>([]);
   const [versForm, setVersForm] = useState({
     montant: '',
     mode: 'Espèces',
+    caisse_id: 0,
     reference: '',
     observations: '',
   });
 
   const [showDechargeModal, setShowDechargeModal] = useState(false);
+  const [dechargeDepotId, setDechargeDepotId] = useState<number>(0);
   const [dechargeLignes, setDechargeLignes] = useState<
     { produit_id: number; designation: string; theorique_pieces: number; reel_pieces: number }[]
   >([]);
@@ -32,8 +36,20 @@ export function VendeursPage({ token }: { token: string }) {
   const load = async () => {
     setError(null);
     try {
-      const list = await apiFetch<any[]>('/api/bureau/vendeurs', { token });
+      const [list, caiss, deps] = await Promise.all([
+        apiFetch<any[]>('/api/bureau/vendeurs', { token }),
+        apiFetch<any[]>('/api/bureau/caisses', { token }).catch(() => []),
+        apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
+      ]);
       setVendeurs(list);
+      const actifsCaiss = (Array.isArray(caiss) ? caiss : []).filter((c) => c.actif === 1);
+      const actifsDeps = (Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1);
+      setCaisses(actifsCaiss);
+      setDepots(actifsDeps);
+      const defC = actifsCaiss.find((c) => c.est_defaut === 1) || actifsCaiss[0];
+      const defD = actifsDeps.find((d) => d.est_principal === 1) || actifsDeps[0];
+      if (defC) setVersForm((prev) => ({ ...prev, caisse_id: prev.caisse_id || defC.id }));
+      if (defD) setDechargeDepotId((prev) => prev || defD.id);
       const target = selectedId || list[0]?.id || null;
       if (target) {
         setSelectedId(target);
@@ -108,6 +124,7 @@ export function VendeursPage({ token }: { token: string }) {
           tiers_id: selectedId,
           montant: Number(versForm.montant),
           mode: versForm.mode,
+          caisse_id: versForm.caisse_id || undefined,
           reference: versForm.reference,
           observations: versForm.observations,
         }),
@@ -156,6 +173,7 @@ export function VendeursPage({ token }: { token: string }) {
         token,
         body: JSON.stringify({
           vendeur_id: selectedId,
+          depot_id: dechargeDepotId || undefined,
           observations: dechargeObs,
           lignes: dechargeLignes,
         }),
@@ -293,9 +311,11 @@ export function VendeursPage({ token }: { token: string }) {
               <button
                 className="btn btn-green"
                 onClick={() => {
+                  const defC = caisses.find((c) => c.est_defaut === 1) || caisses[0];
                   setVersForm({
                     montant: '',
                     mode: 'Espèces',
+                    caisse_id: defC?.id || 0,
                     reference: '',
                     observations: '',
                   });
@@ -631,6 +651,24 @@ export function VendeursPage({ token }: { token: string }) {
                   <option value="Virement">Virement</option>
                 </select>
               </div>
+              {caisses.length > 0 && (
+                <div className="form-field">
+                  <label>Caisse d&apos;encaissement</label>
+                  <select
+                    className="select"
+                    value={versForm.caisse_id}
+                    onChange={(e) =>
+                      setVersForm({ ...versForm, caisse_id: Number(e.target.value) })
+                    }
+                  >
+                    {caisses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nom} ({c.code}) — {fmtDA(c.solde_actuel)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="form-field">
                 <label>Référence</label>
                 <input
@@ -728,6 +766,22 @@ export function VendeursPage({ token }: { token: string }) {
                   </table>
                 </div>
               )}
+              {depots.length > 0 && (
+                <div className="form-field">
+                  <label>Dépôt de réintégration</label>
+                  <select
+                    className="select"
+                    value={dechargeDepotId}
+                    onChange={(e) => setDechargeDepotId(Number(e.target.value))}
+                  >
+                    {depots.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nom} ({d.code}){d.est_principal === 1 ? ' ★' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="form-field">
                 <label>Observations fin de tournée</label>
                 <input
@@ -763,6 +817,8 @@ export function ChargementsPage({ token }: { token: string }) {
   const [decharges, setDecharges] = useState<any[]>([]);
   const [vends, setVends] = useState<any[]>([]);
   const [prods, setProds] = useState<any[]>([]);
+  const [depots, setDepots] = useState<any[]>([]);
+  const [depotId, setDepotId] = useState<number>(0);
   const [vendeurId, setVendeurId] = useState(1);
   const [obs, setObs] = useState('');
   const [lignes, setLignes] = useState<{ produit_id: number; quantite_colis: number }[]>([
@@ -773,19 +829,33 @@ export function ChargementsPage({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const getStockDepot = (p: any): number => {
+    if (!p) return 0;
+    if (depotId && Array.isArray(p.stocks_par_depot) && p.stocks_par_depot.length > 0) {
+      const entry = p.stocks_par_depot.find((s: any) => Number(s.depot_id) === Number(depotId));
+      return entry ? Number(entry.quantite || 0) : 0;
+    }
+    return Number(p.stock_actuel || 0);
+  };
+
   const load = async () => {
     setError(null);
     try {
-      const [c, d, v, p] = await Promise.all([
+      const [c, d, v, p, deps] = await Promise.all([
         apiFetch<any[]>('/api/bureau/chargements', { token }),
         apiFetch<any[]>('/api/bureau/dechargements', { token }),
         apiFetch<any[]>('/api/bureau/vendeurs', { token }),
         apiFetch<any[]>('/api/bureau/produits', { token }),
+        apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
       ]);
       setChgs(c);
       setDecharges(d);
       setVends(v);
       setProds(p);
+      const actifsDeps = (Array.isArray(deps) ? deps : []).filter((dp) => dp.actif === 1);
+      setDepots(actifsDeps);
+      const defDep = actifsDeps.find((dp) => dp.est_principal === 1) || actifsDeps[0];
+      if (defDep && !depotId) setDepotId(defDep.id);
       if (v[0] && !vendeurId) setVendeurId(v[0].id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur chargement');
@@ -804,6 +874,7 @@ export function ChargementsPage({ token }: { token: string }) {
         token,
         body: JSON.stringify({
           vendeur_id: vendeurId,
+          depot_id: depotId || undefined,
           observations: obs,
           lignes,
         }),
@@ -897,6 +968,19 @@ export function ChargementsPage({ token }: { token: string }) {
                 </option>
               ))}
             </select>
+            {depots.length > 0 && (
+              <select
+                className="select"
+                value={depotId}
+                onChange={(e) => setDepotId(Number(e.target.value))}
+              >
+                {depots.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    🏭 {d.nom} ({d.code})
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               className="input"
               style={{ flex: 1, minWidth: 220 }}
@@ -920,7 +1004,7 @@ export function ChargementsPage({ token }: { token: string }) {
               >
                 {prods.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.designation} (Dépôt: {p.stock_actuel} pcs | x{p.facteur_conversion})
+                    {p.designation} (Dépôt: {getStockDepot(p)} pcs | x{p.facteur_conversion})
                   </option>
                 ))}
               </select>
@@ -989,6 +1073,11 @@ export function ChargementsPage({ token }: { token: string }) {
               <tr key={c.id}>
                 <td>
                   <strong>{c.numero}</strong>
+                  {c.depot_nom && (
+                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                      🏭 {c.depot_nom}
+                    </div>
+                  )}
                 </td>
                 <td>{c.date_chargement}</td>
                 <td>{c.vendeur_nom}</td>
@@ -1059,6 +1148,11 @@ export function ChargementsPage({ token }: { token: string }) {
                 <tr key={d.id}>
                   <td>
                     <strong>{d.numero}</strong>
+                    {d.depot_nom && (
+                      <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                        🏭 {d.depot_nom}
+                      </div>
+                    )}
                   </td>
                   <td>{d.date_dechargement}</td>
                   <td>{d.vendeur_nom}</td>

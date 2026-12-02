@@ -100,6 +100,8 @@ export function Ticket80mmModal({ bon, profil, onClose }: Ticket80Props) {
             <div className="ticket80-title">TICKET N° {bon.numero}</div>
             <div>Date : {bon.date_bon}</div>
             <div>Client : {bon.client_nom || 'Client Comptoir'}</div>
+            {bon.depot_nom && <div>Dépôt : {bon.depot_nom}</div>}
+            {bon.caisse_nom && <div>Caisse : {bon.caisse_nom}</div>}
             {bon.caissier_nom && <div>Caissier : {bon.caissier_nom}</div>}
             {bon.mode_reglement && (
               <div>Règlement : {bon.mode_reglement}</div>
@@ -239,6 +241,7 @@ interface CartLine {
   designation: string;
   unite: string;
   facteur_conversion: number;
+  mode_unite: 'piece' | 'colis';
   stock_actuel: number;
   stock_min: number;
   quantite: number;
@@ -248,6 +251,17 @@ interface CartLine {
   source_prix?: string;
   tva: number;
 }
+
+const getLinePieces = (line: {
+  quantite: number;
+  facteur_conversion: number;
+  mode_unite?: 'piece' | 'colis';
+}): number => {
+  const fc = Math.max(1, Number(line.facteur_conversion || 1));
+  return line.mode_unite === 'colis' && fc > 1
+    ? Number((Number(line.quantite || 0) * fc).toFixed(4))
+    : Number(line.quantite || 0);
+};
 
 type StockFilterMode = 'tous' | 'dispo' | 'confort' | 'alerte' | 'rupture';
 type SortMode =
@@ -284,6 +298,10 @@ export function PosCaissePage({
   const [prixSpeciaux, setPrixSpeciaux] = useState<any[]>([]);
   const [activeProfil, setActiveProfil] = useState<any>(null);
   const [recentBons, setRecentBons] = useState<any[]>([]);
+  const [depots, setDepots] = useState<any[]>([]);
+  const [caisses, setCaisses] = useState<any[]>([]);
+  const [depotId, setDepotId] = useState<number>(0);
+  const [caisseId, setCaisseId] = useState<number>(0);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -298,6 +316,8 @@ export function PosCaissePage({
   const [showRecentBons, setShowRecentBons] = useState<boolean>(false);
   const [detailProd, setDetailProd] = useState<any | null>(null);
   const [detailQtyStr, setDetailQtyStr] = useState<string>('1');
+  const [detailModeUnite, setDetailModeUnite] = useState<'piece' | 'colis'>('piece');
+  const [scanUnitMode, setScanUnitMode] = useState<'piece' | 'colis'>('piece');
 
   // Catalog filters & scanner
   const [scanQuery, setScanQuery] = useState('');
@@ -327,16 +347,27 @@ export function PosCaissePage({
   const [observations, setObservations] = useState<string>('Vente comptoir POS');
   const [ticketBon, setTicketBon] = useState<any>(null);
 
+  const getStockDepot = (p: any): number => {
+    if (!p) return 0;
+    if (depotId && Array.isArray(p.stocks_par_depot) && p.stocks_par_depot.length > 0) {
+      const entry = p.stocks_par_depot.find((s: any) => Number(s.depot_id) === Number(depotId));
+      return entry ? Number(entry.quantite || 0) : 0;
+    }
+    return Number(p.stock_actuel || 0);
+  };
+
   const loadPosData = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [prods, cls, profil, bons, ps] = await Promise.all([
+      const [prods, cls, profil, bons, ps, deps, caiss] = await Promise.all([
         apiFetch<any[]>('/api/bureau/produits', { token }),
         apiFetch<any[]>('/api/bureau/clients', { token }),
         apiFetch<any>('/api/bureau/profil-actif', { token }).catch(() => null),
         apiFetch<any[]>('/api/bureau/bons-vente', { token }).catch(() => []),
         apiFetch<any[]>('/api/bureau/prix-speciaux', { token }).catch(() => []),
+        apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
+        apiFetch<any[]>('/api/bureau/caisses', { token }).catch(() => []),
       ]);
       const activeProds = (Array.isArray(prods) ? prods : []).filter(
         (p) => p.actif !== 0 && p.supprime !== 1
@@ -347,6 +378,21 @@ export function PosCaissePage({
       setActiveProfil(profil);
       setRecentBons((Array.isArray(bons) ? bons : []).slice(0, 8));
       setPrixSpeciaux(Array.isArray(ps) ? ps : []);
+
+      const activeDeps = (Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1);
+      const activeCaiss = (Array.isArray(caiss) ? caiss : []).filter((c) => c.actif === 1);
+      setDepots(activeDeps);
+      setCaisses(activeCaiss);
+      const defDep = activeDeps.find((d) => d.est_principal === 1) || activeDeps[0];
+      const defCaiss = activeCaiss.find((c) => c.est_defaut === 1) || activeCaiss[0];
+      setDepotId((prev) => {
+        if (activeDeps.some((d) => d.id === prev)) return prev;
+        return defCaiss?.depot_id || defDep?.id || 0;
+      });
+      setCaisseId((prev) => {
+        if (activeCaiss.some((c) => c.id === prev)) return prev;
+        return defCaiss?.id || 0;
+      });
 
       setClientId((prev) => {
         if (clsArr.some((c) => c.id === prev)) return prev;
@@ -497,7 +543,7 @@ export function PosCaissePage({
       prev.map((line) => {
         const prod = produits.find((p) => p.id === line.produit_id);
         if (!prod) return line;
-        const resolved = resolvePriceDetails(prod, newId, line.quantite);
+        const resolved = resolvePriceDetails(prod, newId, getLinePieces(line));
         return {
           ...line,
           prix_unitaire: resolved.prix,
@@ -512,17 +558,29 @@ export function PosCaissePage({
     setFlashMsg(msg);
   };
 
-  const addProductToCart = (prod: any, qtyToAdd = 1) => {
+  const addProductToCart = (
+    prod: any,
+    qtyToAdd = 1,
+    requestedMode: 'piece' | 'colis' = scanUnitMode
+  ) => {
     if (!prod || qtyToAdd <= 0) return;
+    const fc = Math.max(1, Number(prod.facteur_conversion || 1));
+    const effMode: 'piece' | 'colis' =
+      requestedMode === 'colis' && fc > 1 ? 'colis' : 'piece';
+
     setCart((prev) => {
-      const existing = prev.find((l) => l.produit_id === prod.id);
+      const existing = prev.find(
+        (l) => l.produit_id === prod.id && l.mode_unite === effMode
+      );
       const nextQty = existing
         ? Number((existing.quantite + qtyToAdd).toFixed(4))
         : qtyToAdd;
-      const resolved = resolvePriceDetails(prod, clientId, nextQty);
+      const nextPieces =
+        effMode === 'colis' ? Number((nextQty * fc).toFixed(4)) : nextQty;
+      const resolved = resolvePriceDetails(prod, clientId, nextPieces);
       if (existing) {
         return prev.map((l) =>
-          l.produit_id === prod.id
+          l.produit_id === prod.id && l.mode_unite === effMode
             ? {
                 ...l,
                 quantite: nextQty,
@@ -543,8 +601,9 @@ export function PosCaissePage({
           fournisseur: prod.fournisseur,
           designation: prod.designation,
           unite: prod.unite || 'Pcs',
-          facteur_conversion: Math.max(1, Number(prod.facteur_conversion || 1)),
-          stock_actuel: Number(prod.stock_actuel || 0),
+          facteur_conversion: fc,
+          mode_unite: effMode,
+          stock_actuel: getStockDepot(prod),
           stock_min: Number(prod.stock_min || 0),
           quantite: qtyToAdd,
           prix_unitaire: resolved.prix,
@@ -555,22 +614,39 @@ export function PosCaissePage({
         },
       ];
     });
-    showQuickFlash(`+ ${qtyToAdd} × ${prod.designation}`);
+    showQuickFlash(
+      `+ ${qtyToAdd} ${effMode === 'colis' ? prod.unite || 'Carton' : 'pc(s)'} × ${prod.designation}`
+    );
     scannerRef.current?.focus();
   };
 
-  const updateCartQty = (produitId: number, nextQty: number) => {
+  const updateCartQty = (
+    produitId: number,
+    modeUnite: 'piece' | 'colis',
+    nextQty: number
+  ) => {
     if (nextQty <= 0) {
-      setCart((prev) => prev.filter((l) => l.produit_id !== produitId));
+      setCart((prev) =>
+        prev.filter(
+          (l) => !(l.produit_id === produitId && l.mode_unite === modeUnite)
+        )
+      );
       return;
     }
     const cleanQty = Number(nextQty.toFixed(4));
     const prod = produits.find((p) => p.id === produitId);
     setCart((prev) =>
       prev.map((l) => {
-        if (l.produit_id !== produitId) return l;
+        if (!(l.produit_id === produitId && l.mode_unite === modeUnite)) {
+          return l;
+        }
         if (!prod) return { ...l, quantite: cleanQty };
-        const resolved = resolvePriceDetails(prod, clientId, cleanQty);
+        const qtePieces = getLinePieces({
+          quantite: cleanQty,
+          facteur_conversion: l.facteur_conversion,
+          mode_unite: modeUnite,
+        });
+        const resolved = resolvePriceDetails(prod, clientId, qtePieces);
         return {
           ...l,
           quantite: cleanQty,
@@ -582,10 +658,83 @@ export function PosCaissePage({
     );
   };
 
-  const updateCartPrice = (produitId: number, nextPu: number) => {
+  const updateCartMode = (
+    produitId: number,
+    currentMode: 'piece' | 'colis',
+    nextMode: 'piece' | 'colis'
+  ) => {
+    if (currentMode === nextMode) return;
+    const prod = produits.find((p) => p.id === produitId);
+    setCart((prev) => {
+      const target = prev.find(
+        (l) => l.produit_id === produitId && l.mode_unite === currentMode
+      );
+      if (!target) return prev;
+      const fc = Math.max(1, Number(target.facteur_conversion || 1));
+      const effNextMode: 'piece' | 'colis' =
+        nextMode === 'colis' && fc > 1 ? 'colis' : 'piece';
+      if (effNextMode === currentMode) return prev;
+
+      const collision = prev.find(
+        (l) => l.produit_id === produitId && l.mode_unite === effNextMode
+      );
+      if (collision) {
+        const mergedQty = Number((collision.quantite + target.quantite).toFixed(4));
+        const qtePieces = getLinePieces({
+          quantite: mergedQty,
+          facteur_conversion: fc,
+          mode_unite: effNextMode,
+        });
+        const resolved = prod
+          ? resolvePriceDetails(prod, clientId, qtePieces)
+          : null;
+        return prev
+          .filter(
+            (l) => !(l.produit_id === produitId && l.mode_unite === currentMode)
+          )
+          .map((l) =>
+            l.produit_id === produitId && l.mode_unite === effNextMode
+              ? {
+                  ...l,
+                  quantite: mergedQty,
+                  prix_unitaire: resolved ? resolved.prix : l.prix_unitaire,
+                  niveau_prix: resolved ? resolved.niveau : l.niveau_prix,
+                  source_prix: resolved ? resolved.source : l.source_prix,
+                }
+              : l
+          );
+      }
+
+      const qtePieces = getLinePieces({
+        quantite: target.quantite,
+        facteur_conversion: fc,
+        mode_unite: effNextMode,
+      });
+      const resolved = prod
+        ? resolvePriceDetails(prod, clientId, qtePieces)
+        : null;
+      return prev.map((l) =>
+        l.produit_id === produitId && l.mode_unite === currentMode
+          ? {
+              ...l,
+              mode_unite: effNextMode,
+              prix_unitaire: resolved ? resolved.prix : l.prix_unitaire,
+              niveau_prix: resolved ? resolved.niveau : l.niveau_prix,
+              source_prix: resolved ? resolved.source : l.source_prix,
+            }
+          : l
+      );
+    });
+  };
+
+  const updateCartPrice = (
+    produitId: number,
+    modeUnite: 'piece' | 'colis',
+    nextPu: number
+  ) => {
     setCart((prev) =>
       prev.map((l) =>
-        l.produit_id === produitId
+        l.produit_id === produitId && l.mode_unite === modeUnite
           ? { ...l, prix_unitaire: Math.max(0, nextPu), source_prix: 'Prix manuel' }
           : l
       )
@@ -594,24 +743,26 @@ export function PosCaissePage({
 
   const brutHT = useMemo(
     () =>
-      cart.reduce(
-        (acc, l) =>
+      cart.reduce((acc, l) => {
+        const qtePieces = getLinePieces(l);
+        return (
           acc +
           Math.max(
             0,
-            Number((l.quantite * l.prix_unitaire - l.remise).toFixed(2))
-          ),
-        0
-      ),
+            Number((qtePieces * l.prix_unitaire - l.remise).toFixed(2))
+          )
+        );
+      }, 0),
     [cart]
   );
 
   const brutTVA = useMemo(
     () =>
       cart.reduce((acc, l) => {
+        const qtePieces = getLinePieces(l);
         const ht = Math.max(
           0,
-          Number((l.quantite * l.prix_unitaire - l.remise).toFixed(2))
+          Number((qtePieces * l.prix_unitaire - l.remise).toFixed(2))
         );
         return acc + Number(((ht * Number(l.tva || 0)) / 100).toFixed(2));
       }, 0),
@@ -770,7 +921,7 @@ export function PosCaissePage({
 
     return produits
       .filter((p) => {
-        const stockVal = Number(p.stock_actuel || 0);
+        const stockVal = getStockDepot(p);
         const stockMin = Number(p.stock_min || 0);
 
         if (stockFilter === 'dispo' && stockVal <= 0) return false;
@@ -871,10 +1022,10 @@ export function PosCaissePage({
           );
         }
         if (sortBy === 'stock_desc') {
-          return Number(b.stock_actuel || 0) - Number(a.stock_actuel || 0);
+          return getStockDepot(b) - getStockDepot(a);
         }
         if (sortBy === 'stock_asc') {
-          return Number(a.stock_actuel || 0) - Number(b.stock_actuel || 0);
+          return getStockDepot(a) - getStockDepot(b);
         }
         return String(a.designation || '').localeCompare(
           String(b.designation || ''),
@@ -883,6 +1034,7 @@ export function PosCaissePage({
       });
   }, [
     produits,
+    depotId,
     scanQuery,
     stockFilter,
     marqueFilter,
@@ -966,9 +1118,11 @@ export function PosCaissePage({
           observations: observations || 'Vente comptoir POS',
           forcer_plafond: forcerPlafond,
           pos_comptoir: true,
+          depot_id: depotId || undefined,
+          caisse_id: caisseId || undefined,
           lignes: cart.map((l) => ({
             produit_id: l.produit_id,
-            quantite: l.quantite,
+            quantite: getLinePieces(l),
             prix_unitaire: l.prix_unitaire,
             remise: l.remise,
             niveau_prix: l.niveau_prix,
@@ -1036,7 +1190,9 @@ export function PosCaissePage({
     });
   }, [clients]);
 
-  const totalUnitesCart = cart.reduce((acc, l) => acc + l.quantite, 0);
+  const totalUnitesCart = Number(
+    cart.reduce((acc, l) => acc + getLinePieces(l), 0).toFixed(2)
+  );
   const activeClientTier =
     NIVEAU_LABELS[selectedClient?.niveau_prix || 'detail'] || 'Détail';
 
@@ -1044,6 +1200,8 @@ export function PosCaissePage({
     if (e) e.stopPropagation();
     setDetailProd(prod);
     setDetailQtyStr('1');
+    const fc = Math.max(1, Number(prod?.facteur_conversion || 1));
+    setDetailModeUnite(scanUnitMode === 'colis' && fc > 1 ? 'colis' : 'piece');
   };
 
   return (
@@ -1070,6 +1228,23 @@ export function PosCaissePage({
           <span className="badge badge-green">
             {filteredProducts.length} / {produits.length} produits
           </span>
+          {(() => {
+            const activeCaisse = caisses.find((c) => c.id === caisseId);
+            if (!activeCaisse) return null;
+            return (
+              <button
+                type="button"
+                className={`badge ${activeCaisse.session_ouverte ? 'badge-green' : 'badge-orange'}`}
+                style={{ border: 'none', cursor: 'pointer' }}
+                onClick={() => onNavigate('caisses')}
+                title="Gérer les sessions et la trésorerie des caisses"
+              >
+                {activeCaisse.session_ouverte
+                  ? `🔓 ${activeCaisse.nom} (Session ouverte)`
+                  : `🔒 ${activeCaisse.nom} (Hors session)`}
+              </button>
+            );
+          })()}
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1252,6 +1427,25 @@ export function PosCaissePage({
                   🎛️ Filtres{' '}
                   {activeFilterCount > 0 ? `(${activeFilterCount})` : ''}
                 </button>
+
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className={`btn ${scanUnitMode === 'piece' ? '' : 'btn-muted'}`}
+                    onClick={() => setScanUnitMode('piece')}
+                    title="Ajout au clic / scan en Pièces (pcs)"
+                  >
+                    🧩 Pièce
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${scanUnitMode === 'colis' ? '' : 'btn-muted'}`}
+                    onClick={() => setScanUnitMode('colis')}
+                    title="Ajout au clic / scan en Carton / Colis (si colisage > 1)"
+                  >
+                    📦 Carton
+                  </button>
+                </div>
 
                 <div style={{ display: 'flex', gap: 4 }}>
                   <button
@@ -1492,7 +1686,7 @@ export function PosCaissePage({
                 <div className="pos-catalog-grid">
                   {filteredProducts.map((p) => {
                     const priceInfo = resolvePriceDetails(p, clientId, 1);
-                    const stockVal = Number(p.stock_actuel || 0);
+                    const stockVal = getStockDepot(p);
                     const stockMin = Number(p.stock_min || 0);
                     const conv = Math.max(1, Number(p.facteur_conversion || 1));
                     const inCart = cart.find((l) => l.produit_id === p.id);
@@ -1561,7 +1755,7 @@ export function PosCaissePage({
                               }`}
                               style={{ fontSize: 10, padding: '2px 6px' }}
                             >
-                              {stockVal} {p.unite}
+                              {stockVal} pcs
                             </span>
                             <div
                               style={{
@@ -1571,7 +1765,9 @@ export function PosCaissePage({
                               }}
                             >
                               Min: {stockMin}
-                              {conv > 1 ? ` · ${(stockVal * conv).toFixed(0)} pcs` : ''}
+                              {conv > 1
+                                ? ` · ${(stockVal / conv).toFixed(1)} col.`
+                                : ''}
                             </div>
                           </div>
                         </div>
@@ -1677,18 +1873,33 @@ export function PosCaissePage({
                           }}
                         >
                           <div>
-                            <strong
-                              style={{ color: 'var(--accent)', fontSize: 15 }}
-                            >
-                              {fmtDA(priceInfo.prix)}
-                            </strong>
-                            {inCart && (
-                              <span
-                                className="badge badge-blue"
-                                style={{ marginLeft: 6 }}
+                            <div>
+                              <strong
+                                style={{ color: 'var(--accent)', fontSize: 15 }}
                               >
-                                ×{inCart.quantite}
+                                {fmtDA(priceInfo.prix)}
+                              </strong>
+                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                /pc
                               </span>
+                              {(() => {
+                                const totalPcsProd = cart
+                                  .filter((l) => l.produit_id === p.id)
+                                  .reduce((acc, l) => acc + getLinePieces(l), 0);
+                                return totalPcsProd > 0 ? (
+                                  <span
+                                    className="badge badge-blue"
+                                    style={{ marginLeft: 6 }}
+                                  >
+                                    ×{totalPcsProd} pcs
+                                  </span>
+                                ) : null;
+                              })()}
+                            </div>
+                            {conv > 1 && (
+                              <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                {p.unite} : {fmtDA(priceInfo.prix * conv)}
+                              </div>
                             )}
                           </div>
 
@@ -1696,12 +1907,23 @@ export function PosCaissePage({
                             style={{ display: 'flex', gap: 4 }}
                             onClick={(e) => e.stopPropagation()}
                           >
+                            {conv > 1 && (
+                              <button
+                                type="button"
+                                className="btn btn-muted"
+                                style={{ padding: '3px 7px', fontSize: 11 }}
+                                onClick={() => addProductToCart(p, 1, 'colis')}
+                                title={`Ajouter 1 ${p.unite} (${conv} pcs)`}
+                              >
+                                +1 📦
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="btn btn-muted"
                               style={{ padding: '3px 7px', fontSize: 11 }}
-                              onClick={() => addProductToCart(p, 5)}
-                              title="Ajouter 5 unités"
+                              onClick={() => addProductToCart(p, 5, 'piece')}
+                              title="Ajouter 5 pièces"
                             >
                               +5
                             </button>
@@ -1738,7 +1960,7 @@ export function PosCaissePage({
                     <tbody>
                       {filteredProducts.map((p) => {
                         const priceInfo = resolvePriceDetails(p, clientId, 1);
-                        const stockVal = Number(p.stock_actuel || 0);
+                        const stockVal = getStockDepot(p);
                         const stockMin = Number(p.stock_min || 0);
                         const conv = Math.max(
                           1,
@@ -1788,7 +2010,7 @@ export function PosCaissePage({
                                     : 'badge-green'
                                 }`}
                               >
-                                {stockVal} {p.unite}
+                                {stockVal} pcs
                               </span>
                               <div
                                 style={{
@@ -1798,6 +2020,9 @@ export function PosCaissePage({
                                 }}
                               >
                                 Min : {stockMin}
+                                {conv > 1
+                                  ? ` · ${(stockVal / conv).toFixed(1)} col.`
+                                  : ''}
                               </div>
                             </td>
                             <td>{fmtDA(p.prix_detail || p.prix_vente)}</td>
@@ -1811,13 +2036,26 @@ export function PosCaissePage({
                               <strong style={{ color: 'var(--accent)' }}>
                                 {fmtDA(priceInfo.prix)}
                               </strong>
-                              {inCart && (
-                                <div style={{ marginTop: 2 }}>
-                                  <span className="badge badge-blue">
-                                    Panier ×{inCart.quantite}
-                                  </span>
+                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                /pc
+                              </span>
+                              {conv > 1 && (
+                                <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                  Colis : {fmtDA(priceInfo.prix * conv)}
                                 </div>
                               )}
+                              {(() => {
+                                const totalPcsProd = cart
+                                  .filter((l) => l.produit_id === p.id)
+                                  .reduce((acc, l) => acc + getLinePieces(l), 0);
+                                return totalPcsProd > 0 ? (
+                                  <div style={{ marginTop: 2 }}>
+                                    <span className="badge badge-blue">
+                                      Panier ×{totalPcsProd} pcs
+                                    </span>
+                                  </div>
+                                ) : null;
+                              })()}
                             </td>
                             <td onClick={(e) => e.stopPropagation()}>
                               <div style={{ display: 'flex', gap: 4 }}>
@@ -1825,15 +2063,28 @@ export function PosCaissePage({
                                   type="button"
                                   className="btn"
                                   style={{ padding: '4px 8px', fontSize: 11 }}
-                                  onClick={() => addProductToCart(p, 1)}
+                                  onClick={() => addProductToCart(p, 1, 'piece')}
+                                  title="Ajouter 1 pièce"
                                 >
                                   +1
                                 </button>
+                                {conv > 1 && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-muted"
+                                    style={{ padding: '4px 8px', fontSize: 11 }}
+                                    onClick={() => addProductToCart(p, 1, 'colis')}
+                                    title={`Ajouter 1 ${p.unite} (${conv} pcs)`}
+                                  >
+                                    +1 📦
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="btn btn-muted"
                                   style={{ padding: '4px 8px', fontSize: 11 }}
-                                  onClick={() => addProductToCart(p, 5)}
+                                  onClick={() => addProductToCart(p, 5, 'piece')}
+                                  title="Ajouter 5 pièces"
                                 >
                                   +5
                                 </button>
@@ -1869,7 +2120,7 @@ export function PosCaissePage({
               }}
             >
               <strong style={{ fontSize: 15 }}>
-                🛒 Ticket en cours ({cart.length} lig. · {totalUnitesCart} u.)
+                🛒 Ticket en cours ({cart.length} lig. · {totalUnitesCart} pcs)
               </strong>
               {cart.length > 0 && (
                 <button
@@ -1882,6 +2133,59 @@ export function PosCaissePage({
                 </button>
               )}
             </div>
+
+            {/* Dépôt & Caisse */}
+            {(depots.length > 0 || caisses.length > 0) && (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    depots.length > 0 && caisses.length > 0 ? '1fr 1fr' : '1fr',
+                  gap: 8,
+                  marginBottom: 10,
+                }}
+              >
+                {depots.length > 0 && (
+                  <div className="form-field">
+                    <label>🏭 Dépôt</label>
+                    <select
+                      className="select"
+                      value={depotId}
+                      onChange={(e) => setDepotId(Number(e.target.value))}
+                    >
+                      {depots.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.nom} ({d.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {caisses.length > 0 && (
+                  <div className="form-field">
+                    <label>💰 Caisse</label>
+                    <select
+                      className="select"
+                      value={caisseId}
+                      onChange={(e) => {
+                        const nextCid = Number(e.target.value);
+                        setCaisseId(nextCid);
+                        const selected = caisses.find((c) => c.id === nextCid);
+                        if (selected?.depot_id && depots.some((d) => d.id === Number(selected.depot_id))) {
+                          setDepotId(Number(selected.depot_id));
+                        }
+                      }}
+                    >
+                      {caisses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nom} ({c.code}){c.session_ouverte ? ' 🔓' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Client */}
             <div className="form-field" style={{ marginBottom: 10 }}>
@@ -1968,15 +2272,30 @@ export function PosCaissePage({
                 </div>
               ) : (
                 cart.map((line) => {
+                  const fc = Math.max(1, Number(line.facteur_conversion || 1));
+                  const qtePieces = getLinePieces(line);
                   const lineTotal = Math.max(
                     0,
                     Number(
-                      (line.quantite * line.prix_unitaire - line.remise).toFixed(2)
+                      (qtePieces * line.prix_unitaire - line.remise).toFixed(2)
                     )
                   );
                   const prodObj = produits.find((p) => p.id === line.produit_id);
+                  const liveStock = prodObj
+                    ? getStockDepot(prodObj)
+                    : line.stock_actuel;
+                  const stockInsuff = qtePieces > liveStock;
+                  const prixColis = Number((line.prix_unitaire * fc).toFixed(2));
                   return (
-                    <div key={line.produit_id} className="pos-cart-item">
+                    <div
+                      key={`${line.produit_id}-${line.mode_unite}`}
+                      className="pos-cart-item"
+                      style={
+                        stockInsuff
+                          ? { borderColor: 'var(--orange)' }
+                          : undefined
+                      }
+                    >
                       <div
                         style={{
                           display: 'flex',
@@ -1992,11 +2311,19 @@ export function PosCaissePage({
                           <div style={{ fontSize: 10, color: 'var(--muted)' }}>
                             {line.code}
                             {line.marque ? ` · ${line.marque}` : ''} · Stock :{' '}
-                            {line.stock_actuel} {line.unite} · TVA {line.tva}%
+                            {liveStock} pcs · TVA {line.tva}%
                           </div>
                           {line.source_prix && (
                             <div style={{ fontSize: 10, color: 'var(--accent)' }}>
                               {line.source_prix}
+                              {line.mode_unite === 'colis' && fc > 1
+                                ? ` · ${qtePieces} pcs (${fmtDA(prixColis)}/${line.unite})`
+                                : ''}
+                            </div>
+                          )}
+                          {stockInsuff && (
+                            <div style={{ fontSize: 10, color: 'var(--orange)', fontWeight: 600 }}>
+                              ⚠️ Stock dépôt insuffisant ({qtePieces} &gt; {liveStock} pcs)
                             </div>
                           )}
                         </div>
@@ -2016,7 +2343,9 @@ export function PosCaissePage({
                             type="button"
                             className="btn btn-muted"
                             style={{ padding: '2px 6px', fontSize: 11 }}
-                            onClick={() => updateCartQty(line.produit_id, 0)}
+                            onClick={() =>
+                              updateCartQty(line.produit_id, line.mode_unite, 0)
+                            }
                             title="Retirer du panier"
                           >
                             ✕
@@ -2031,6 +2360,7 @@ export function PosCaissePage({
                           justifyContent: 'space-between',
                           gap: 6,
                           marginTop: 6,
+                          flexWrap: 'wrap',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -2039,7 +2369,11 @@ export function PosCaissePage({
                             className="btn btn-muted"
                             style={{ padding: '3px 9px', fontWeight: 700 }}
                             onClick={() =>
-                              updateCartQty(line.produit_id, line.quantite - 1)
+                              updateCartQty(
+                                line.produit_id,
+                                line.mode_unite,
+                                line.quantite - 1
+                              )
                             }
                           >
                             −
@@ -2050,7 +2384,7 @@ export function PosCaissePage({
                             min="0.01"
                             className="input"
                             style={{
-                              width: 58,
+                              width: 54,
                               textAlign: 'center',
                               padding: '4px 6px',
                             }}
@@ -2058,6 +2392,7 @@ export function PosCaissePage({
                             onChange={(e) =>
                               updateCartQty(
                                 line.produit_id,
+                                line.mode_unite,
                                 Number(e.target.value || 0)
                               )
                             }
@@ -2067,11 +2402,39 @@ export function PosCaissePage({
                             className="btn btn-muted"
                             style={{ padding: '3px 9px', fontWeight: 700 }}
                             onClick={() =>
-                              updateCartQty(line.produit_id, line.quantite + 1)
+                              updateCartQty(
+                                line.produit_id,
+                                line.mode_unite,
+                                line.quantite + 1
+                              )
                             }
                           >
                             +
                           </button>
+                          {fc > 1 && (
+                            <select
+                              className="select"
+                              style={{
+                                padding: '4px 6px',
+                                fontSize: 11,
+                                maxWidth: 118,
+                              }}
+                              value={line.mode_unite}
+                              onChange={(e) =>
+                                updateCartMode(
+                                  line.produit_id,
+                                  line.mode_unite,
+                                  e.target.value as 'piece' | 'colis'
+                                )
+                              }
+                              title="Unité de vente"
+                            >
+                              <option value="piece">Pièces (pcs)</option>
+                              <option value="colis">
+                                {line.unite} (×{fc})
+                              </option>
+                            </select>
+                          )}
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -2081,7 +2444,7 @@ export function PosCaissePage({
                             min="0"
                             className="input"
                             style={{
-                              width: 78,
+                              width: 74,
                               textAlign: 'right',
                               padding: '4px 6px',
                               fontSize: 12,
@@ -2090,14 +2453,15 @@ export function PosCaissePage({
                             onChange={(e) =>
                               updateCartPrice(
                                 line.produit_id,
+                                line.mode_unite,
                                 Number(e.target.value || 0)
                               )
                             }
-                            title="Prix unitaire (DA)"
+                            title="Prix unitaire HT par pièce (DA)"
                           />
                           <strong
                             style={{
-                              minWidth: 74,
+                              minWidth: 72,
                               textAlign: 'right',
                               fontSize: 12,
                             }}
@@ -2400,17 +2764,21 @@ export function PosCaissePage({
               onClick={(e) => e.stopPropagation()}
             >
               {(() => {
-                const stockVal = Number(detailProd.stock_actuel || 0);
+                const stockVal = getStockDepot(detailProd);
                 const stockMin = Number(detailProd.stock_min || 0);
                 const conv = Math.max(
                   1,
                   Number(detailProd.facteur_conversion || 1)
                 );
                 const qtyPreview = Math.max(1, Number(detailQtyStr || 1));
+                const qtyPiecesPreview =
+                  detailModeUnite === 'colis' && conv > 1
+                    ? Number((qtyPreview * conv).toFixed(4))
+                    : qtyPreview;
                 const priceInfo = resolvePriceDetails(
                   detailProd,
                   clientId,
-                  qtyPreview
+                  qtyPiecesPreview
                 );
                 const margeDetail =
                   Number(detailProd.prix_achat || 0) > 0
@@ -2484,10 +2852,13 @@ export function PosCaissePage({
                                 : 'var(--green)',
                           }}
                         >
-                          {stockVal} {detailProd.unite}
+                          {stockVal} pcs
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                          Seuil min : {stockMin} {detailProd.unite}
+                          Seuil min : {stockMin} pcs
+                          {conv > 1
+                            ? ` · ${(stockVal / conv).toFixed(1)} ${detailProd.unite}`
+                            : ''}
                         </div>
                       </div>
 
@@ -2640,11 +3011,29 @@ export function PosCaissePage({
                         justifyContent: 'flex-end',
                         borderTop: '1px solid var(--border)',
                         paddingTop: 12,
+                        flexWrap: 'wrap',
                       }}
                     >
                       <label style={{ fontSize: 12, color: 'var(--muted)' }}>
                         Quantité :
                       </label>
+                      {conv > 1 && (
+                        <select
+                          className="select"
+                          style={{ width: 'auto' }}
+                          value={detailModeUnite}
+                          onChange={(e) =>
+                            setDetailModeUnite(
+                              e.target.value as 'piece' | 'colis'
+                            )
+                          }
+                        >
+                          <option value="piece">Pièces (pcs)</option>
+                          <option value="colis">
+                            {detailProd.unite} (×{conv})
+                          </option>
+                        </select>
+                      )}
                       <input
                         type="number"
                         step="any"
@@ -2659,11 +3048,12 @@ export function PosCaissePage({
                         className="btn btn-green"
                         onClick={() => {
                           const q = Math.max(0.01, Number(detailQtyStr || 1));
-                          addProductToCart(detailProd, q);
+                          addProductToCart(detailProd, q, detailModeUnite);
                           setDetailProd(null);
                         }}
                       >
-                        + Ajouter au panier ({fmtDA(priceInfo.prix * qtyPreview)})
+                        + Ajouter au panier (
+                        {fmtDA(priceInfo.prix * qtyPiecesPreview)})
                       </button>
                     </div>
                   </>

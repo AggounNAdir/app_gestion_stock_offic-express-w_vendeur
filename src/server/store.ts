@@ -142,6 +142,11 @@ export interface BonVente {
   signature_bl?: string | null;
   signataire_nom?: string | null;
   date_signature?: string | null;
+  depot_id?: number | null;
+  depot_nom?: string | null;
+  caisse_id?: number | null;
+  caisse_nom?: string | null;
+  session_caisse_id?: number | null;
   lignes: LigneVente[];
 }
 
@@ -166,6 +171,8 @@ export interface BonAchat {
   total: number;
   statut: string;
   observations?: string | null;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   lignes: LigneAchat[];
 }
 
@@ -193,6 +200,8 @@ export interface VersementClient {
   mode: string;
   reference?: string | null;
   observations?: string | null;
+  caisse_id?: number | null;
+  caisse_nom?: string | null;
 }
 
 export interface VersementFournisseur {
@@ -204,6 +213,8 @@ export interface VersementFournisseur {
   mode: string;
   reference?: string | null;
   observations?: string | null;
+  caisse_id?: number | null;
+  caisse_nom?: string | null;
 }
 
 export interface VersementProspect {
@@ -215,6 +226,8 @@ export interface VersementProspect {
   montant: number;
   mode: string;
   reference?: string | null;
+  caisse_id?: number | null;
+  caisse_nom?: string | null;
 }
 
 export interface VersementVendeur {
@@ -229,6 +242,8 @@ export interface VersementVendeur {
   statut: string;
   cree_par?: string | null;
   date_creation: string;
+  caisse_id?: number | null;
+  caisse_nom?: string | null;
 }
 
 export interface LigneCommande {
@@ -293,6 +308,8 @@ export interface BonChargement {
   total_colis: number;
   total_pieces: number;
   observations?: string | null;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   lignes: {
     produit_id: number;
     designation: string;
@@ -334,6 +351,8 @@ export interface MouvementStock {
   date_mouvement: string;
   date_document?: string | null;
   produit_id: number;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   type_mouvement: string;
   quantite: number;
   stock_avant: number;
@@ -421,6 +440,8 @@ export interface RetourVente {
   date_retour: string;
   bon_vente_id?: number | null;
   client_id: number;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   total: number;
   motif?: string | null;
   observations?: string | null;
@@ -434,6 +455,8 @@ export interface RetourAchat {
   date_retour: string;
   bon_achat_id?: number | null;
   fournisseur_id: number;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   total: number;
   motif?: string | null;
   observations?: string | null;
@@ -457,6 +480,8 @@ export interface RetourVendeur {
   numero: string;
   date_retour: string;
   vendeur_id: number;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   retourne_par?: string | null;
   motif: string;
   decision: 'VENDABLE' | 'CASSE' | 'FOURNISSEUR';
@@ -486,11 +511,121 @@ export interface DechargementCamion {
   numero: string;
   date_dechargement: string;
   vendeur_id: number;
+  depot_id?: number | null;
+  depot_nom?: string | null;
   statut: 'En attente' | 'Validé' | 'Rejeté' | 'Annulé';
   observations?: string | null;
   motif_rejet?: string | null;
   traite_par?: string | null;
   lignes: LigneDechargement[];
+}
+
+export interface Depot {
+  id: number;
+  code: string;
+  nom: string;
+  adresse?: string | null;
+  responsable?: string | null;
+  tel?: string | null;
+  est_principal: number;
+  actif: number;
+  date_creation: string;
+}
+
+export interface StockDepot {
+  id: number;
+  produit_id: number;
+  depot_id: number;
+  quantite: number;
+  stock_min?: number;
+  date_maj: string;
+}
+
+export interface LigneTransfertDepot {
+  produit_id: number;
+  designation: string;
+  quantite: number;
+  cout_unitaire: number;
+}
+
+export interface TransfertDepot {
+  id: number;
+  numero: string;
+  date_transfert: string;
+  depot_source_id: number;
+  depot_dest_id: number;
+  statut: 'Validé' | 'Annulé';
+  observations?: string | null;
+  cree_par: string;
+  date_creation: string;
+  lignes: LigneTransfertDepot[];
+}
+
+export type TypeCaisse = 'comptoir' | 'especes' | 'coffre' | 'banque';
+
+export interface Caisse {
+  id: number;
+  code: string;
+  nom: string;
+  type_caisse: TypeCaisse;
+  depot_id?: number | null;
+  solde_initial: number;
+  solde_actuel: number;
+  est_defaut: number;
+  actif: number;
+  date_creation: string;
+}
+
+export interface SessionCaisse {
+  id: number;
+  numero: string;
+  caisse_id: number;
+  utilisateur: string;
+  date_ouverture: string;
+  date_fermeture?: string | null;
+  fond_initial: number;
+  total_entrees: number;
+  total_sorties: number;
+  solde_theorique: number;
+  montant_comptage?: number | null;
+  ecart?: number | null;
+  statut: 'Ouverte' | 'Clôturée';
+  notes_ouverture?: string | null;
+  notes_fermeture?: string | null;
+  cloture_par?: string | null;
+}
+
+export interface MouvementCaisse {
+  id: number;
+  date_mouvement: string;
+  caisse_id: number;
+  session_caisse_id?: number | null;
+  sens: 'ENTREE' | 'SORTIE';
+  type_operation: string;
+  montant: number;
+  solde_avant: number;
+  solde_apres: number;
+  mode: string;
+  document_type?: string | null;
+  document_id?: number | null;
+  document_numero?: string | null;
+  tiers_nom?: string | null;
+  motif?: string | null;
+  utilisateur: string;
+}
+
+export interface TransfertCaisse {
+  id: number;
+  numero: string;
+  date_transfert: string;
+  caisse_source_id: number;
+  caisse_dest_id: number;
+  montant: number;
+  mode: string;
+  reference?: string | null;
+  observations?: string | null;
+  utilisateur: string;
+  date_creation: string;
 }
 
 export type StatutDevis = 'Brouillon' | 'Envoyé' | 'Accepté' | 'Refusé' | 'Converti';
@@ -602,6 +737,13 @@ export class InMemoryStore {
   retours_vente: RetourVente[] = [];
   retours_achat: RetourAchat[] = [];
   devis: Devis[] = [];
+  depots: Depot[] = [];
+  stock_depots: StockDepot[] = [];
+  transferts_depots: TransfertDepot[] = [];
+  caisses: Caisse[] = [];
+  sessions_caisse: SessionCaisse[] = [];
+  mouvements_caisse: MouvementCaisse[] = [];
+  transferts_caisse: TransfertCaisse[] = [];
 
   private seq = new Map<string, number>();
 
@@ -1053,6 +1195,93 @@ export class InMemoryStore {
       },
     ];
 
+    this.depots = [
+      {
+        id: this.nextId('depots'),
+        code: 'DEP-001',
+        nom: 'Dépôt Central',
+        adresse: 'Zone Industrielle Oued Smar, Lot 14, Alger',
+        responsable: 'Samira Khelifi',
+        tel: '023 92 45 10',
+        est_principal: 1,
+        actif: 1,
+        date_creation: nowTs,
+      },
+      {
+        id: this.nextId('depots'),
+        code: 'DEP-002',
+        nom: 'Magasin Comptoir',
+        adresse: 'Point de Vente Directe Centre-Ville, Alger',
+        responsable: 'Nabil Boudjema',
+        tel: '0550 44 12 80',
+        est_principal: 0,
+        actif: 1,
+        date_creation: nowTs,
+      },
+    ];
+
+    this.caisses = [
+      {
+        id: this.nextId('caisses'),
+        code: 'CAI-001',
+        nom: 'Caisse Principale (Comptoir 1)',
+        type_caisse: 'comptoir',
+        depot_id: 1,
+        solde_initial: 50000,
+        solde_actuel: 105000,
+        est_defaut: 1,
+        actif: 1,
+        date_creation: nowTs,
+      },
+      {
+        id: this.nextId('caisses'),
+        code: 'CAI-002',
+        nom: 'Caisse Comptoir 2',
+        type_caisse: 'comptoir',
+        depot_id: 2,
+        solde_initial: 15000,
+        solde_actuel: 15000,
+        est_defaut: 0,
+        actif: 1,
+        date_creation: nowTs,
+      },
+      {
+        id: this.nextId('caisses'),
+        code: 'BNQ-001',
+        nom: 'Coffre & Banque BNA',
+        type_caisse: 'banque',
+        depot_id: null,
+        solde_initial: 250000,
+        solde_actuel: 250000,
+        est_defaut: 0,
+        actif: 1,
+        date_creation: nowTs,
+      },
+    ];
+
+    for (const p of this.produits) {
+      const qComptoir = Math.min(24, Math.floor(p.stock_actuel * 0.2));
+      const qCentral = Math.max(0, Number((p.stock_actuel - qComptoir).toFixed(4)));
+      this.stock_depots.push({
+        id: this.nextId('stock_depots'),
+        produit_id: p.id,
+        depot_id: 1,
+        quantite: qCentral,
+        stock_min: p.stock_min,
+        date_maj: nowTs,
+      });
+      if (qComptoir > 0) {
+        this.stock_depots.push({
+          id: this.nextId('stock_depots'),
+          produit_id: p.id,
+          depot_id: 2,
+          quantite: qComptoir,
+          stock_min: 0,
+          date_maj: nowTs,
+        });
+      }
+    }
+
     this.bons_chargement = [
       {
         id: this.nextId('bons_chargement'),
@@ -1063,6 +1292,8 @@ export class InMemoryStore {
         total_colis: 25,
         total_pieces: 190,
         observations: 'Chargement tournée Alger Centre',
+        depot_id: 1,
+        depot_nom: 'Dépôt Central',
         lignes: [
           {
             produit_id: 1,
@@ -1108,6 +1339,8 @@ export class InMemoryStore {
         total: 167330,
         statut: 'Validé',
         observations: 'Approvisionnement hebdomadaire Cevital',
+        depot_id: 1,
+        depot_nom: 'Dépôt Central',
         lignes: [
           {
             id: this.nextId('lignes_achat'),
@@ -1153,6 +1386,11 @@ export class InMemoryStore {
         reste_payer: 48500,
         statut: 'Validé',
         observations: 'Livraison matin Alger Centre',
+        depot_id: 1,
+        depot_nom: 'Dépôt Central',
+        caisse_id: 1,
+        caisse_nom: 'Caisse Principale (Comptoir 1)',
+        session_caisse_id: 1,
         lignes: [
           {
             id: this.nextId('lignes_vente'),
@@ -1197,6 +1435,11 @@ export class InMemoryStore {
         statut: 'Validé',
         date_echeance: '2026-11-21',
         observations: 'Commande gros Hydra',
+        depot_id: 1,
+        depot_nom: 'Dépôt Central',
+        caisse_id: 1,
+        caisse_nom: 'Caisse Principale (Comptoir 1)',
+        session_caisse_id: null,
         lignes: [
           {
             id: this.nextId('lignes_vente'),
@@ -1254,6 +1497,8 @@ export class InMemoryStore {
         montant: 30000,
         mode: 'Espèces',
         reference: 'Acompte livraison',
+        caisse_id: 1,
+        caisse_nom: 'Caisse Principale (Comptoir 1)',
       },
     ];
 
@@ -1296,25 +1541,31 @@ export class InMemoryStore {
     ];
 
     for (const p of this.produits) {
-      this.mouvements_stock.push({
-        id: this.nextId('mouvements_stock'),
-        date_mouvement: nowTs,
-        date_document: today,
-        produit_id: p.id,
-        type_mouvement: 'STOCK_INITIAL',
-        quantite: p.stock_actuel,
-        stock_avant: 0,
-        stock_apres: p.stock_actuel,
-        cout_unitaire: p.prix_achat,
-        valeur: Number((p.stock_actuel * p.prix_achat).toFixed(2)),
-        pmp_apres: p.prix_moyen_pondere,
-        document_type: null,
-        document_id: null,
-        document_numero: 'INIT',
-        tiers_nom: 'Dépôt Central',
-        motif: 'Initialisation du stock',
-        utilisateur: 'Système',
-      });
+      const sdRows = this.stock_depots.filter((sd) => sd.produit_id === p.id);
+      for (const sd of sdRows) {
+        const dep = this.depots.find((d) => d.id === sd.depot_id);
+        this.mouvements_stock.push({
+          id: this.nextId('mouvements_stock'),
+          date_mouvement: nowTs,
+          date_document: today,
+          produit_id: p.id,
+          depot_id: sd.depot_id,
+          depot_nom: dep?.nom || 'Dépôt Central',
+          type_mouvement: 'STOCK_INITIAL',
+          quantite: sd.quantite,
+          stock_avant: 0,
+          stock_apres: sd.quantite,
+          cout_unitaire: p.prix_achat,
+          valeur: Number((sd.quantite * p.prix_achat).toFixed(2)),
+          pmp_apres: p.prix_moyen_pondere,
+          document_type: null,
+          document_id: null,
+          document_numero: 'INIT',
+          tiers_nom: dep?.nom || 'Dépôt Central',
+          motif: 'Initialisation du stock',
+          utilisateur: 'Système',
+        });
+      }
     }
 
     this.versements_vendeurs = [
@@ -1330,6 +1581,68 @@ export class InMemoryStore {
         statut: 'Validé',
         cree_par: 'Administrateur Principal',
         date_creation: nowTs,
+        caisse_id: 1,
+        caisse_nom: 'Caisse Principale (Comptoir 1)',
+      },
+    ];
+
+    this.sessions_caisse = [
+      {
+        id: this.nextId('sessions_caisse'),
+        numero: `SC-${today.replace(/-/g, '')}-0001`,
+        caisse_id: 1,
+        utilisateur: 'Administrateur Principal',
+        date_ouverture: nowTs,
+        date_fermeture: null,
+        fond_initial: 50000,
+        total_entrees: 55000,
+        total_sorties: 0,
+        solde_theorique: 105000,
+        montant_comptage: null,
+        ecart: null,
+        statut: 'Ouverte',
+        notes_ouverture: 'Ouverture session initiale',
+        notes_fermeture: null,
+        cloture_par: null,
+      },
+    ];
+
+    this.mouvements_caisse = [
+      {
+        id: this.nextId('mouvements_caisse'),
+        date_mouvement: nowTs,
+        caisse_id: 1,
+        session_caisse_id: 1,
+        sens: 'ENTREE',
+        type_operation: 'VERSEMENT_CLIENT',
+        montant: 30000,
+        solde_avant: 50000,
+        solde_apres: 80000,
+        mode: 'Espèces',
+        document_type: 'versement_client',
+        document_id: 1,
+        document_numero: 'VC-20261119-0001',
+        tiers_nom: 'Superette El Baraka',
+        motif: 'Acompte livraison',
+        utilisateur: 'Administrateur Principal',
+      },
+      {
+        id: this.nextId('mouvements_caisse'),
+        date_mouvement: nowTs,
+        caisse_id: 1,
+        session_caisse_id: 1,
+        sens: 'ENTREE',
+        type_operation: 'VERSEMENT_VENDEUR',
+        montant: 25000,
+        solde_avant: 80000,
+        solde_apres: 105000,
+        mode: 'Espèces',
+        document_type: 'versement_vendeur',
+        document_id: 1,
+        document_numero: `VV-${today.replace(/-/g, '')}-0001`,
+        tiers_nom: 'Karim Benali',
+        motif: 'Remise recette tournée',
+        utilisateur: 'Administrateur Principal',
       },
     ];
 
@@ -1522,6 +1835,13 @@ export class InMemoryStore {
         prospects_clients: this.prospects_clients,
         tournee_pointages: this.tournee_pointages,
         mouvements_stock: this.mouvements_stock,
+        depots: this.depots,
+        stock_depots: this.stock_depots,
+        transferts_depots: this.transferts_depots,
+        caisses: this.caisses,
+        sessions_caisse: this.sessions_caisse,
+        mouvements_caisse: this.mouvements_caisse,
+        transferts_caisse: this.transferts_caisse,
         utilisateurs: this.utilisateurs,
         journal_audit: this.journal_audit,
         profils_entreprise: this.profils_entreprise,
@@ -1530,6 +1850,61 @@ export class InMemoryStore {
         unites_custom: this.unites_custom,
       }),
     };
+  }
+
+  ensureDefaultDepotsEtCaisses(): void {
+    const nowTs = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    if (this.depots.length === 0) {
+      this.depots.push({
+        id: this.nextId('depots'),
+        code: 'DEP-001',
+        nom: 'Dépôt Central',
+        adresse: '',
+        responsable: '',
+        tel: '',
+        est_principal: 1,
+        actif: 1,
+        date_creation: nowTs,
+      });
+    } else if (!this.depots.some((d) => d.est_principal === 1 && d.actif === 1)) {
+      const firstActive = this.depots.find((d) => d.actif === 1) || this.depots[0];
+      firstActive.est_principal = 1;
+      firstActive.actif = 1;
+    }
+
+    const principalId = this.depots.find((d) => d.est_principal === 1)?.id || this.depots[0].id;
+    for (const p of this.produits) {
+      const rows = this.stock_depots.filter((sd) => sd.produit_id === p.id);
+      if (rows.length === 0 && p.stock_actuel !== 0) {
+        this.stock_depots.push({
+          id: this.nextId('stock_depots'),
+          produit_id: p.id,
+          depot_id: principalId,
+          quantite: p.stock_actuel,
+          stock_min: p.stock_min,
+          date_maj: nowTs,
+        });
+      }
+    }
+
+    if (this.caisses.length === 0) {
+      this.caisses.push({
+        id: this.nextId('caisses'),
+        code: 'CAI-001',
+        nom: 'Caisse Principale',
+        type_caisse: 'comptoir',
+        depot_id: principalId,
+        solde_initial: 0,
+        solde_actuel: 0,
+        est_defaut: 1,
+        actif: 1,
+        date_creation: nowTs,
+      });
+    } else if (!this.caisses.some((c) => c.est_defaut === 1 && c.actif === 1)) {
+      const firstActive = this.caisses.find((c) => c.actif === 1) || this.caisses[0];
+      firstActive.est_defaut = 1;
+      firstActive.actif = 1;
+    }
   }
 
   restoreBackupSnapshot(raw: unknown, utilisateur: string): void {
@@ -1569,6 +1944,13 @@ export class InMemoryStore {
       'prospects_clients',
       'tournee_pointages',
       'mouvements_stock',
+      'depots',
+      'stock_depots',
+      'transferts_depots',
+      'caisses',
+      'sessions_caisse',
+      'mouvements_caisse',
+      'transferts_caisse',
       'utilisateurs',
       'journal_audit',
       'profils_entreprise',
@@ -1629,6 +2011,13 @@ export class InMemoryStore {
     this.prospects_clients = structuredClone((d.prospects_clients as ProspectClient[]) || []);
     this.tournee_pointages = structuredClone((d.tournee_pointages as TourneePointage[]) || []);
     this.mouvements_stock = structuredClone((d.mouvements_stock as MouvementStock[]) || []);
+    this.depots = structuredClone((d.depots as Depot[]) || []);
+    this.stock_depots = structuredClone((d.stock_depots as StockDepot[]) || []);
+    this.transferts_depots = structuredClone((d.transferts_depots as TransfertDepot[]) || []);
+    this.caisses = structuredClone((d.caisses as Caisse[]) || []);
+    this.sessions_caisse = structuredClone((d.sessions_caisse as SessionCaisse[]) || []);
+    this.mouvements_caisse = structuredClone((d.mouvements_caisse as MouvementCaisse[]) || []);
+    this.transferts_caisse = structuredClone((d.transferts_caisse as TransfertCaisse[]) || []);
     this.utilisateurs = structuredClone(users);
     this.journal_audit = structuredClone((d.journal_audit as JournalAudit[]) || []);
     this.profils_entreprise = structuredClone((d.profils_entreprise as ProfilEntreprise[]) || []);
@@ -1686,11 +2075,19 @@ export class InMemoryStore {
       prospects_clients: maxId(this.prospects_clients),
       tournee_pointages: maxId(this.tournee_pointages),
       mouvements_stock: maxId(this.mouvements_stock),
+      depots: maxId(this.depots),
+      stock_depots: maxId(this.stock_depots),
+      transferts_depots: maxId(this.transferts_depots),
+      caisses: maxId(this.caisses),
+      sessions_caisse: maxId(this.sessions_caisse),
+      mouvements_caisse: maxId(this.mouvements_caisse),
+      transferts_caisse: maxId(this.transferts_caisse),
       utilisateurs: maxId(this.utilisateurs),
       journal_audit: maxId(this.journal_audit),
       profils_entreprise: maxId(this.profils_entreprise),
     };
     this.restoreSeqSnapshot(calcSeqs);
+    this.ensureDefaultDepotsEtCaisses();
 
     this.journal_audit.push({
       id: this.nextId('journal_audit'),
@@ -1724,6 +2121,17 @@ export class InMemoryStore {
     this.stock_camion_vendeur = [];
     this.tournee_pointages = [];
     this.mouvements_stock = [];
+    this.transferts_depots = [];
+    this.sessions_caisse = [];
+    this.mouvements_caisse = [];
+    this.transferts_caisse = [];
+    for (const sd of this.stock_depots) {
+      sd.quantite = 0;
+    }
+    for (const ca of this.caisses) {
+      ca.solde_initial = 0;
+      ca.solde_actuel = 0;
+    }
     for (const p of this.produits) {
       p.stock_actuel = 0;
       p.cout_total_stock = 0;
@@ -1803,13 +2211,25 @@ export class InMemoryStore {
       this.stock_camion_vendeur = [];
       this.tournee_pointages = [];
       this.mouvements_stock = [];
+      this.transferts_depots = [];
+      this.sessions_caisse = [];
+      this.mouvements_caisse = [];
+      this.transferts_caisse = [];
+      for (const ca of this.caisses) {
+        ca.solde_initial = 0;
+        ca.solde_actuel = 0;
+      }
     }
 
     if (clearProduits) {
       this.produits = [];
+      this.stock_depots = [];
       this.prix_paliers = [];
       this.prix_speciaux_clients = [];
     } else if (clearTransactions) {
+      for (const sd of this.stock_depots) {
+        sd.quantite = 0;
+      }
       for (const p of this.produits) {
         p.stock_actuel = 0;
         p.cout_total_stock = 0;
@@ -1974,6 +2394,13 @@ export interface BackupSnapshot {
     prospects_clients: ProspectClient[];
     tournee_pointages: TourneePointage[];
     mouvements_stock: MouvementStock[];
+    depots?: Depot[];
+    stock_depots?: StockDepot[];
+    transferts_depots?: TransfertDepot[];
+    caisses?: Caisse[];
+    sessions_caisse?: SessionCaisse[];
+    mouvements_caisse?: MouvementCaisse[];
+    transferts_caisse?: TransfertCaisse[];
     utilisateurs: Utilisateur[];
     journal_audit: JournalAudit[];
     profils_entreprise: ProfilEntreprise[];

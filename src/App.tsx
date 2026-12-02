@@ -16,7 +16,7 @@ const NAV_GROUPS: {
     items: [{ icon: '🏠', label: 'Tableau de Bord', key: 'dashboard' }],
   },
   {
-    section: 'Référentiels et partenaires',
+    section: 'Référentiels & Partenaires',
     items: [
       { icon: '📦', label: 'Produits', key: 'produits', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
       { icon: '💲', label: 'Grille des Prix', key: 'grille_prix', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
@@ -25,19 +25,21 @@ const NAV_GROUPS: {
     ],
   },
   {
-    section: 'Stock',
+    section: 'Stock & Entrepôts',
     items: [
+      { icon: '🏭', label: 'Dépôts & Transferts', key: 'depots', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
       { icon: '📋', label: 'Mouvements Stock', key: 'mouvements_stock', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
     ],
   },
   {
-    section: 'Achats',
+    section: 'Achats & Retours',
     items: [
       { icon: '🛒', label: "Bons d'Achat", key: 'bons_achat', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: '↩️', label: 'Retours Clients / Achats', key: 'retours', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
     ],
   },
   {
-    section: 'Ventes et portail client',
+    section: 'Ventes & Portail Client',
     items: [
       { icon: '🖥️', label: 'Caisse Rapide (POS)', key: 'pos_caisse', roles: ['admin', 'gestionnaire', 'caissier', 'lecture_seule'] },
       { icon: '📝', label: 'Devis / Proforma', key: 'devis', roles: ['admin', 'gestionnaire', 'vendeur', 'caissier', 'lecture_seule'] },
@@ -47,24 +49,29 @@ const NAV_GROUPS: {
     ],
   },
   {
-    section: 'Finances et suivi des comptes',
+    section: 'Tournées & Vendeurs',
     items: [
+      { icon: '🧑‍💼', label: 'Vendeurs', key: 'vendeurs', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: '🚚', label: 'Chargements Camion', key: 'chargements', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: '🔄', label: 'Retours Vendeurs', key: 'retours_vendeur', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: '🗺️', label: 'Prospects Vendeurs', key: 'prospects_vendeurs', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: '📍', label: 'Suivi & Pointages', key: 'portail_suivi', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+    ],
+  },
+  {
+    section: 'Finances & Trésorerie',
+    items: [
+      { icon: '💰', label: 'Caisses & Trésorerie', key: 'caisses', roles: ['admin', 'gestionnaire', 'comptable', 'caissier', 'lecture_seule'] },
       { icon: '💳', label: 'Versements', key: 'versements', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
       { icon: '📊', label: 'Situations', key: 'situations', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
       { icon: '📅', label: 'Échéancier & Relances', key: 'echeancier', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
+    ],
+  },
+  {
+    section: 'Comptabilité & Analyse',
+    items: [
       { icon: '📑', label: 'Comptabilité & Bilan', key: 'comptabilite', roles: ['admin', 'gestionnaire', 'comptable', 'lecture_seule'] },
-    ],
-  },
-  {
-    section: 'Retours clients et achats',
-    items: [
-      { icon: '↩️', label: 'Retours', key: 'retours', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
-    ],
-  },
-  {
-    section: 'Analyse',
-    items: [
-      { icon: '📊', label: 'Statistiques', key: 'statistiques', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'lecture_seule'] },
+      { icon: '📈', label: 'Statistiques', key: 'statistiques', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'lecture_seule'] },
     ],
   },
   {
@@ -110,9 +117,13 @@ export default function App() {
   });
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     Accueil: true,
-    'Référentiels et partenaires': true,
-    'Ventes et portail client': true,
-    'Finances et suivi des comptes': true,
+    'Référentiels & Partenaires': true,
+    'Stock & Entrepôts': true,
+    'Achats & Retours': true,
+    'Ventes & Portail Client': true,
+    'Tournées & Vendeurs': true,
+    'Finances & Trésorerie': true,
+    'Comptabilité & Analyse': true,
   });
   const [themeKey, setThemeKey] = useState<ThemeKey>(() => {
     const saved = localStorage.getItem('gs_theme') as ThemeKey | null;

@@ -35,6 +35,7 @@ export const PAGE_CATEGORIE: Record<string, string> = {
   produits: 'catalogue',
   grille_prix: 'catalogue',
   mouvements_stock: 'stock',
+  depots: 'stock',
   clients: 'tiers',
   fournisseurs: 'tiers',
   prospects_vendeurs: 'equipe',
@@ -49,6 +50,7 @@ export const PAGE_CATEGORIE: Record<string, string> = {
   vers_clients: 'finances',
   vers_fourn: 'finances',
   versements: 'finances',
+  caisses: 'finances',
   situations: 'finances',
   echeancier: 'finances',
   sit_clients: 'finances',
@@ -100,6 +102,10 @@ export const ACTIONS: Record<string, Set<RoleKey>> = {
   supprimer_definitivement: new Set(['admin', 'gestionnaire']),
   ajuster_stock: new Set(['admin', 'gestionnaire']),
   annuler_bon: new Set(['admin', 'gestionnaire']),
+  gerer_depots: new Set(['admin', 'gestionnaire']),
+  transferer_depots: new Set(['admin', 'gestionnaire']),
+  gerer_caisses: new Set(['admin', 'gestionnaire', 'comptable']),
+  ouvrir_cloturer_caisse: new Set(['admin', 'gestionnaire', 'caissier', 'comptable']),
 };
 
 export function peutVoirPage(role: string | undefined, pageKey: string): boolean {
