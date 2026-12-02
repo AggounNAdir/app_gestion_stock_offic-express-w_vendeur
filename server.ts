@@ -7,6 +7,7 @@ import { CORS_ORIGINS, PORT } from './src/server/config.ts';
 import { initPostgresStore, syncStoreToPostgres } from './src/server/db/postgres.ts';
 import { portalRouter } from './src/server/routes/portalApi.ts';
 import { bureauRouter } from './src/server/routes/bureauApi.ts';
+import { StockInsuffisantError } from './src/server/stock.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isProd = process.env.NODE_ENV === 'production';
@@ -119,6 +120,22 @@ async function startServer() {
       }
     });
   }
+
+  // Filet de sécurité : une rupture de stock détectée tardivement devient un 409 structuré.
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (err instanceof StockInsuffisantError) {
+        res.status(409).json(err.toJSON());
+        return;
+      }
+      next(err);
+    }
+  );
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(

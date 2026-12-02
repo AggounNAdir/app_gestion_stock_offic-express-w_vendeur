@@ -17,6 +17,12 @@ import {
   tracerControlesPrix,
   tracerRefusPrix,
 } from '../prixLigne.ts';
+import {
+  decrementerStock,
+  decrementerStockCamion,
+  refuserSiStockInsuffisant,
+  ruptureStockCamion,
+} from '../stock.ts';
 import type { ControleLigne } from '../prixLigne.ts';
 import type {
   BackupSnapshot,
@@ -545,6 +551,18 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
     return;
   }
 
+  // Stock : le stock de l'ancien bon est restitué avant la nouvelle sortie.
+  if (
+    refuserSiStockInsuffisant(
+      res,
+      preparedNew.map((i) => ({ produitId: i.prod.id, quantite: i.qte })),
+      bon.statut !== 'Annulé'
+        ? bon.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+        : []
+    )
+  )
+    return;
+
   // Reverser l'ancien impact si le bon n'était pas annulé
   if (bon.statut !== 'Annulé') {
     const oldClient = store.clients.find((c) => c.id === bon.client_id);
@@ -577,7 +595,7 @@ bureauExtrasRouter.put('/bons-vente/:id', checkPage('bons_vente'), (req: AdminRe
 
   const newLignes = preparedNew.map((item) => {
     const avant = item.prod.stock_actuel;
-    item.prod.stock_actuel = Math.max(0, Number((avant - item.qte).toFixed(4)));
+    decrementerStock(item.prod, item.qte);
     enregistrerMouvementStock({
       produit_id: item.prod.id,
       type_mouvement: 'VENTE',
@@ -741,6 +759,16 @@ bureauExtrasRouter.put('/bons-achat/:id', checkPage('bons_achat'), (req: AdminRe
     return;
   }
 
+  // Retirer l'ancien achat du stock n'est possible que si ces marchandises sont encore là.
+  if (
+    ba.statut !== 'Annulé' &&
+    refuserSiStockInsuffisant(
+      res,
+      ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+    )
+  )
+    return;
+
   if (ba.statut !== 'Annulé') {
     const oldF = store.fournisseurs.find((f) => f.id === ba.fournisseur_id);
     if (oldF) oldF.solde = Math.max(0, Number((oldF.solde - ba.total).toFixed(2)));
@@ -748,7 +776,7 @@ bureauExtrasRouter.put('/bons-achat/:id', checkPage('bons_achat'), (req: AdminRe
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
         const avant = prod.stock_actuel;
-        prod.stock_actuel = Math.max(0, Number((avant - l.quantite).toFixed(4)));
+        decrementerStock(prod, l.quantite);
         enregistrerMouvementStock({
           produit_id: prod.id,
           type_mouvement: 'MODIF_ACHAT_ANNUL',
@@ -845,6 +873,13 @@ bureauExtrasRouter.post(
       res.status(400).json({ detail: 'Déjà annulé.' });
       return;
     }
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+      )
+    )
+      return;
     ba.statut = 'Annulé';
     const fourn = store.fournisseurs.find((f) => f.id === ba.fournisseur_id);
     if (fourn) fourn.solde = Math.max(0, Number((fourn.solde - ba.total).toFixed(2)));
@@ -852,7 +887,7 @@ bureauExtrasRouter.post(
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
         const avant = prod.stock_actuel;
-        prod.stock_actuel = Math.max(0, Number((avant - l.quantite).toFixed(4)));
+        decrementerStock(prod, l.quantite);
         enregistrerMouvementStock({
           produit_id: prod.id,
           type_mouvement: 'ANNULATION_ACHAT',
@@ -881,6 +916,14 @@ bureauExtrasRouter.delete('/bons-achat/:id', checkPage('bons_achat'), (req: Admi
     return;
   }
   const ba = store.bons_achat[idx];
+  if (
+    ba.statut !== 'Annulé' &&
+    refuserSiStockInsuffisant(
+      res,
+      ba.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+    )
+  )
+    return;
   if (ba.statut !== 'Annulé') {
     const fourn = store.fournisseurs.find((f) => f.id === ba.fournisseur_id);
     if (fourn) fourn.solde = Math.max(0, Number((fourn.solde - ba.total).toFixed(2)));
@@ -888,7 +931,7 @@ bureauExtrasRouter.delete('/bons-achat/:id', checkPage('bons_achat'), (req: Admi
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
         const avant = prod.stock_actuel;
-        prod.stock_actuel = Math.max(0, Number((avant - l.quantite).toFixed(4)));
+        decrementerStock(prod, l.quantite);
         enregistrerMouvementStock({
           produit_id: prod.id,
           type_mouvement: 'SUPPRESSION_ACHAT',
@@ -1027,12 +1070,18 @@ bureauExtrasRouter.post(
       return;
     }
 
+    // Une même référence sur plusieurs lignes ne doit pas dépasser le stock cumulé.
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        preparedAdj.map((i) => ({ produitId: i.prod.id, quantite: i.qteReelle }))
+      )
+    )
+      return;
+
     const lignesAjustees = preparedAdj.map((item) => {
       const avant = item.prod.stock_actuel;
-      item.prod.stock_actuel = Math.max(
-        0,
-        Number((avant - item.qteReelle).toFixed(4))
-      );
+      decrementerStock(item.prod, item.qteReelle);
       enregistrerMouvementStock({
         produit_id: item.prod.id,
         type_mouvement: 'VENTE_PORTAIL_AJUSTEE',
@@ -1198,13 +1247,23 @@ bureauExtrasRouter.post(
       res.status(400).json({ detail: 'Commande introuvable ou déjà traitée.' });
       return;
     }
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        c.lignes.map((l) => ({
+          produitId: l.produit_id,
+          quantite: l.quantite * (l.facteur_conversion || 1),
+        }))
+      )
+    )
+      return;
     const prosp = store.prospects_clients.find((p) => p.id === c.prospect_id);
     for (const l of c.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       if (prod) {
         const avant = prod.stock_actuel;
         const qte = l.quantite * (l.facteur_conversion || 1);
-        prod.stock_actuel = Math.max(0, Number((avant - qte).toFixed(4)));
+        decrementerStock(prod, qte);
         enregistrerMouvementStock({
           produit_id: prod.id,
           type_mouvement: 'VENTE_PROSPECT',
@@ -1895,6 +1954,17 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
       res.status(404).json({ detail: 'Fournisseur introuvable.' });
       return;
     }
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        lignesIn.flatMap((l: any) => {
+          const prod = store.produits.find((p) => p.id === Number(l.produit_id));
+          const qte = Number(l.quantite || 0);
+          return prod && qte > 0 ? [{ produitId: prod.id, quantite: qte }] : [];
+        })
+      )
+    )
+      return;
     const id = store.nextId('retours_achat');
     const numero = prochainNumero(
       store.retours_achat.map((x) => x.numero),
@@ -1913,7 +1983,7 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
       const tot = Number((ht + tva).toFixed(2));
       total += tot;
       const avant = prod.stock_actuel;
-      prod.stock_actuel = Math.max(0, Number((avant - qte).toFixed(4)));
+      decrementerStock(prod, qte);
       enregistrerMouvementStock({
         produit_id: prod.id,
         type_mouvement: 'RETOUR_ACHAT',
@@ -2066,11 +2136,18 @@ bureauExtrasRouter.delete(
       return;
     }
     const r = store.retours_vente[idx];
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        r.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+      )
+    )
+      return;
     const c = store.clients.find((x) => x.id === r.client_id);
     if (c && c.code !== 'CLT-COMPTOIR') c.solde = Number((c.solde + r.total).toFixed(2));
     for (const l of r.lignes) {
       const p = store.produits.find((x) => x.id === l.produit_id);
-      if (p) p.stock_actuel = Math.max(0, Number((p.stock_actuel - l.quantite).toFixed(4)));
+      if (p) decrementerStock(p, l.quantite);
     }
     store.retours_vente.splice(idx, 1);
     res.json({ ok: true });
@@ -2195,6 +2272,19 @@ bureauExtrasRouter.post(
       res.status(400).json({ detail: 'Déjà annulé.' });
       return;
     }
+    const ruptureCamion = ruptureStockCamion(
+      chg.lignes.map((l) => ({
+        sc: store.stock_camion_vendeur.find(
+          (s) => s.vendeur_id === chg.vendeur_id && s.produit_id === l.produit_id
+        ),
+        colis: l.quantite_colis,
+        pieces: l.quantite_pieces,
+      }))
+    );
+    if (ruptureCamion) {
+      res.status(409).json(ruptureCamion.toJSON());
+      return;
+    }
     chg.statut = 'Annulé';
     for (const l of chg.lignes) {
       const p = store.produits.find((pr) => pr.id === l.produit_id);
@@ -2217,8 +2307,8 @@ bureauExtrasRouter.post(
         (s) => s.vendeur_id === chg.vendeur_id && s.produit_id === l.produit_id
       );
       if (sc) {
-        sc.quantite_colis = Math.max(0, Number((sc.quantite_colis - l.quantite_colis).toFixed(2)));
-        sc.quantite_pieces = Math.max(0, Number((sc.quantite_pieces - l.quantite_pieces).toFixed(2)));
+        decrementerStockCamion(sc, 'quantite_colis', l.quantite_colis);
+        decrementerStockCamion(sc, 'quantite_pieces', l.quantite_pieces);
       }
     }
     res.json(chg);
@@ -2459,6 +2549,19 @@ bureauExtrasRouter.post(
     }
     const decision = (req.body?.decision || rv.decision) as 'VENDABLE' | 'CASSE' | 'FOURNISSEUR';
     const imputation = (req.body?.imputation || rv.imputation) as 'ENTREPRISE' | 'VENDEUR';
+    const ruptureCamion = ruptureStockCamion(
+      rv.lignes.map((l) => ({
+        sc: store.stock_camion_vendeur.find(
+          (s) => s.vendeur_id === rv.vendeur_id && s.produit_id === l.produit_id
+        ),
+        colis: l.quantite_colis,
+        pieces: l.quantite_pieces,
+      }))
+    );
+    if (ruptureCamion) {
+      res.status(409).json(ruptureCamion.toJSON());
+      return;
+    }
     const vendeur = store.vendeurs.find((v) => v.id === rv.vendeur_id);
     for (const l of rv.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id);
@@ -2487,8 +2590,8 @@ bureauExtrasRouter.post(
         (s) => s.vendeur_id === rv.vendeur_id && s.produit_id === l.produit_id
       );
       if (sc) {
-        sc.quantite_pieces = Math.max(0, Number((sc.quantite_pieces - l.quantite_pieces).toFixed(2)));
-        sc.quantite_colis = Math.max(0, Number((sc.quantite_colis - l.quantite_colis).toFixed(2)));
+        decrementerStockCamion(sc, 'quantite_pieces', l.quantite_pieces);
+        decrementerStockCamion(sc, 'quantite_colis', l.quantite_colis);
       }
     }
     rv.decision = decision;
@@ -3617,6 +3720,14 @@ bureauExtrasRouter.post(
       return;
     }
 
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        dv.lignes.map((l) => ({ produitId: l.produit_id, quantite: l.quantite }))
+      )
+    )
+      return;
+
     const today = String(b.date_bon || new Date().toISOString().slice(0, 10));
     const bonId = store.nextId('bons_vente');
     const numeroBon = prochainNumero(
@@ -3628,7 +3739,7 @@ bureauExtrasRouter.post(
     for (const l of dv.lignes) {
       const prod = store.produits.find((p) => p.id === l.produit_id)!;
       const avant = prod.stock_actuel;
-      prod.stock_actuel = Math.max(0, Number((avant - l.quantite).toFixed(4)));
+      decrementerStock(prod, l.quantite);
       enregistrerMouvementStock({
         produit_id: prod.id,
         type_mouvement: 'VENTE',

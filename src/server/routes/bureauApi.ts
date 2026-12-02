@@ -15,6 +15,7 @@ import {
   tracerControlesPrix,
   tracerRefusPrix,
 } from '../prixLigne.ts';
+import { decrementerStock, refuserSiStockInsuffisant } from '../stock.ts';
 import type { ControleLigne } from '../prixLigne.ts';
 import type { ProfilEntreprise, Utilisateur } from '../store.ts';
 import { store } from '../store.ts';
@@ -919,7 +920,6 @@ bureauRouter.post(
     }
 
     const today = String(b.date_bon || new Date().toISOString().slice(0, 10));
-    const bonId = store.nextId('bons_vente');
     const numero = prochainNumero(
       store.bons_vente.map((x) => x.numero),
       `BV-${today.replace(/-/g, '')}-`
@@ -999,6 +999,16 @@ bureauRouter.post(
       return;
     }
 
+    // Stock : refus 409 avant toute écriture (quantités cumulées par produit).
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        prepared.map((i) => ({ produitId: i.prod.id, quantite: i.qte }))
+      )
+    )
+      return;
+    const bonId = store.nextId('bons_vente');
+
     const brutHT = Number(totalHT.toFixed(2));
     const remiseType = (b.remise_type || 'aucune') as
       | 'aucune'
@@ -1051,10 +1061,7 @@ bureauRouter.post(
 
     const lignes = prepared.map((item) => {
       const avant = item.prod.stock_actuel;
-      item.prod.stock_actuel = Math.max(
-        0,
-        Number((avant - item.qte).toFixed(4))
-      );
+      decrementerStock(item.prod, item.qte);
       enregistrerMouvementStock({
         produit_id: item.prod.id,
         type_mouvement: 'VENTE',
@@ -1490,6 +1497,17 @@ bureauRouter.post(
       return;
     }
 
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        cmd.lignes.map((l) => ({
+          produitId: l.produit_id,
+          quantite: l.quantite * (l.facteur_conversion || 1),
+        }))
+      )
+    )
+      return;
+
     const today = new Date().toISOString().slice(0, 10);
     const bonId = store.nextId('bons_vente');
     const numero = prochainNumero(
@@ -1502,7 +1520,7 @@ bureauRouter.post(
       const qteBase = l.quantite * (l.facteur_conversion || 1);
       if (prod) {
         const avant = prod.stock_actuel;
-        prod.stock_actuel = Math.max(0, Number((avant - qteBase).toFixed(4)));
+        decrementerStock(prod, qteBase);
         enregistrerMouvementStock({
           produit_id: prod.id,
           type_mouvement: 'VENTE',
@@ -1729,6 +1747,24 @@ bureauRouter.post(
       res.status(400).json({ detail: 'Ajoutez au moins un produit.' });
       return;
     }
+    if (
+      refuserSiStockInsuffisant(
+        res,
+        lignesIn.flatMap((l: any) => {
+          const prod = store.produits.find((p) => p.id === Number(l.produit_id));
+          const colis = Number(l.quantite_colis || 0);
+          if (!prod || colis <= 0) return [];
+          return [
+            {
+              produitId: prod.id,
+              quantite: Number((colis * prod.facteur_conversion).toFixed(2)),
+            },
+          ];
+        })
+      )
+    )
+      return;
+
     const today = new Date().toISOString().slice(0, 10);
     const chgId = store.nextId('bons_chargement');
     const numero = prochainNumero(
@@ -1750,7 +1786,7 @@ bureauRouter.post(
       totalPieces += pieces;
 
       const avant = prod.stock_actuel;
-      prod.stock_actuel = Math.max(0, Number((avant - pieces).toFixed(4)));
+      decrementerStock(prod, pieces);
       enregistrerMouvementStock({
         produit_id: prod.id,
         type_mouvement: 'CHARGEMENT_CAMION',
