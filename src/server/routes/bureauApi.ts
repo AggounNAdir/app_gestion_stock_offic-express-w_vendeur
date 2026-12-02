@@ -140,9 +140,7 @@ bureauRouter.post('/produits', checkPage('produits'), (req: AdminReq, res) => {
   }
   const code =
     String(b.code || '').trim() ||
-    prochainNumero(
-      store.produits.map((p) => p.code),
-      'PRD-'
+    prochainNumero('PRD-'
     );
   if (store.produits.some((p) => p.code === code && p.supprime === 0)) {
     res.status(409).json({ detail: `Le code '${code}' existe déjà.` });
@@ -329,9 +327,7 @@ bureauRouter.post(
 
       const code =
         rawCode ||
-        prochainNumero(
-          store.produits.map((p) => p.code),
-          'PRD-'
+        prochainNumero('PRD-'
         );
       const prixAchat = Math.max(0, toNum(r.prix_achat, 0));
       const prixDetailInput = Math.max(0, toNum(r.prix_detail, 0));
@@ -609,9 +605,7 @@ bureauRouter.post('/clients', checkPage('clients'), (req: AdminReq, res) => {
   }
   const code =
     String(b.code || '').trim() ||
-    prochainNumero(
-      store.clients.map((c) => c.code),
-      'CLT-'
+    prochainNumero('CLT-'
     );
   const client = {
     id: store.nextId('clients'),
@@ -649,9 +643,7 @@ bureauRouter.post('/fournisseurs', checkPage('fournisseurs'), (req, res) => {
   }
   const code =
     String(b.code || '').trim() ||
-    prochainNumero(
-      store.fournisseurs.map((f) => f.code),
-      'FRN-'
+    prochainNumero('FRN-'
     );
   const f = {
     id: store.nextId('fournisseurs'),
@@ -920,9 +912,7 @@ bureauRouter.post(
     }
 
     const today = String(b.date_bon || new Date().toISOString().slice(0, 10));
-    const numero = prochainNumero(
-      store.bons_vente.map((x) => x.numero),
-      `BV-${today.replace(/-/g, '')}-`
+    const numero = prochainNumero(`BV-${today.replace(/-/g, '')}-`
     );
 
     const prepared: {
@@ -1101,9 +1091,7 @@ bureauRouter.post(
     if (montantVerse > 0) {
       store.versements_clients.push({
         id: store.nextId('versements_clients'),
-        numero: prochainNumero(
-          store.versements_clients.map((v) => v.numero),
-          `VC-${today.replace(/-/g, '')}-`
+        numero: prochainNumero(`VC-${today.replace(/-/g, '')}-`
         ),
         date_vers: today,
         client_id: client.id,
@@ -1309,9 +1297,7 @@ bureauRouter.post(
     }
     const today = String(b.date_bon || new Date().toISOString().slice(0, 10));
     const bonId = store.nextId('bons_achat');
-    const numero = prochainNumero(
-      store.bons_achat.map((x) => x.numero),
-      `BA-${today.replace(/-/g, '')}-`
+    const numero = prochainNumero(`BA-${today.replace(/-/g, '')}-`
     );
 
     const lignes = [];
@@ -1427,9 +1413,7 @@ bureauRouter.post('/factures', checkPage('factures'), (req, res) => {
   const today = String(req.body?.date_facture || new Date().toISOString().slice(0, 10));
   const fac = {
     id: store.nextId('factures'),
-    numero: prochainNumero(
-      store.factures.map((f) => f.numero),
-      `FAC-${today.replace(/-/g, '')}-`
+    numero: prochainNumero(`FAC-${today.replace(/-/g, '')}-`
     ),
     date_facture: today,
     bon_vente_id: bon.id,
@@ -1510,9 +1494,7 @@ bureauRouter.post(
 
     const today = new Date().toISOString().slice(0, 10);
     const bonId = store.nextId('bons_vente');
-    const numero = prochainNumero(
-      store.bons_vente.map((x) => x.numero),
-      `BV-${today.replace(/-/g, '')}-`
+    const numero = prochainNumero(`BV-${today.replace(/-/g, '')}-`
     );
 
     const lignes = cmd.lignes.map((l) => {
@@ -1648,9 +1630,7 @@ bureauRouter.post('/versements', checkPage('versements'), (req, res) => {
     }
     const v = {
       id: store.nextId('versements_fournisseurs'),
-      numero: prochainNumero(
-        store.versements_fournisseurs.map((x) => x.numero),
-        `VF-${today.replace(/-/g, '')}-`
+      numero: prochainNumero(`VF-${today.replace(/-/g, '')}-`
       ),
       date_vers: today,
       fournisseur_id: fourn.id,
@@ -1670,9 +1650,7 @@ bureauRouter.post('/versements', checkPage('versements'), (req, res) => {
   }
   const v = {
     id: store.nextId('versements_clients'),
-    numero: prochainNumero(
-      store.versements_clients.map((x) => x.numero),
-      `VC-${today.replace(/-/g, '')}-`
+    numero: prochainNumero(`VC-${today.replace(/-/g, '')}-`
     ),
     date_vers: today,
     client_id: client.id,
@@ -1767,9 +1745,7 @@ bureauRouter.post(
 
     const today = new Date().toISOString().slice(0, 10);
     const chgId = store.nextId('bons_chargement');
-    const numero = prochainNumero(
-      store.bons_chargement.map((c) => c.numero),
-      `CHG-${today.replace(/-/g, '')}-`
+    const numero = prochainNumero(`CHG-${today.replace(/-/g, '')}-`
     );
 
     let totalColis = 0;

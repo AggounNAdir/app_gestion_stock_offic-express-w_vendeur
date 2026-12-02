@@ -599,9 +599,7 @@ portalRouter.post(
       return;
     }
 
-    const numero = prochainNumero(
-      store.commandes_clients.map((c) => c.numero),
-      `CMD-${numDate}-`
+    const numero = prochainNumero(`CMD-${numDate}-`
     );
     const cmd = {
       id: store.nextId('commandes_clients'),

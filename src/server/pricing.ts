@@ -201,18 +201,8 @@ export function controlerLignesCommande(
   return anomalies;
 }
 
-export function prochainNumero(
-  existingNumeros: string[],
-  prefixe: string
-): string {
-  const matches = existingNumeros.filter((n) => n && n.startsWith(prefixe));
-  let maxSeq = 0;
-  for (const num of matches) {
-    const tail = Number.parseInt(num.slice(-4), 10);
-    if (!Number.isNaN(tail) && tail > maxSeq) maxSeq = tail;
-  }
-  return `${prefixe}${String(maxSeq + 1).padStart(4, '0')}`;
-}
+// Numérotation : voir numerotation.ts (réexportée pour les imports existants).
+export { prochainNumero } from './numerotation.ts';
 
 export function enregistrerMouvementStock(params: {
   produit_id: number;

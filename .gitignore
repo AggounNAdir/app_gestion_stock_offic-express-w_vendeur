@@ -10,3 +10,7 @@ backups/
 *.sql
 *.dump
 dev-dist/
+
+# Les migrations SQL (sans données) restent versionnées
+!migrations/
+!migrations/*.sql

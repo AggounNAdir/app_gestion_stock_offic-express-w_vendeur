@@ -8,6 +8,10 @@ import { initPostgresStore, syncStoreToPostgres } from './src/server/db/postgres
 import { portalRouter } from './src/server/routes/portalApi.ts';
 import { bureauRouter } from './src/server/routes/bureauApi.ts';
 import { StockInsuffisantError } from './src/server/stock.ts';
+import {
+  NumerotationDepasseeError,
+  suiviNumerosMiddleware,
+} from './src/server/numerotation.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isProd = process.env.NODE_ENV === 'production';
@@ -41,6 +45,9 @@ async function startServer() {
     }
     next();
   });
+
+  // Numérotation sans trou : les numéros alloués par une requête en échec sont rendus.
+  app.use('/api', suiviNumerosMiddleware);
 
   // Bureau desktop-migrated API
   app.use('/api/bureau', bureauRouter);
@@ -129,7 +136,7 @@ async function startServer() {
       res: express.Response,
       next: express.NextFunction
     ) => {
-      if (err instanceof StockInsuffisantError) {
+      if (err instanceof StockInsuffisantError || err instanceof NumerotationDepasseeError) {
         res.status(409).json(err.toJSON());
         return;
       }

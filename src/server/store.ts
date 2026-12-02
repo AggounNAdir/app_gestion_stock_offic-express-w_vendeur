@@ -562,6 +562,8 @@ export class InMemoryStore {
   prospects_clients: ProspectClient[] = [];
   tournee_pointages: TourneePointage[] = [];
   mouvements_stock: MouvementStock[] = [];
+  /** Compteurs de numérotation : préfixe -> dernière valeur attribuée (voir numerotation.ts). */
+  compteurs: Record<string, number> = {};
   utilisateurs: Utilisateur[] = [];
   journal_audit: JournalAudit[] = [];
   profils_entreprise: ProfilEntreprise[] = [];
@@ -1531,6 +1533,7 @@ export class InMemoryStore {
   }
 
   restoreBackupSnapshot(raw: unknown, utilisateur: string): void {
+    this.compteurs = {}; // recalculés à partir des documents restaurés
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new Error('Fichier de sauvegarde JSON invalide.');
     }
@@ -1702,6 +1705,7 @@ export class InMemoryStore {
   }
 
   resetOperationalData(utilisateur: string): void {
+    this.compteurs = {};
     this.bons_vente = [];
     this.bons_achat = [];
     this.factures = [];

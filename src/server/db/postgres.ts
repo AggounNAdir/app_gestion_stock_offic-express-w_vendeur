@@ -45,10 +45,39 @@ function sha(val: unknown): string {
   return crypto.createHash('sha1').update(JSON.stringify(val)).digest('hex');
 }
 
+// Tables dont le numéro est généré par le serveur (compteurs) : unicité garantie par la base.
+const TABLES_NUMEROTEES = [
+  'bons_vente', 'bons_achat', 'factures', 'devis',
+  'versements_clients', 'versements_fournisseurs', 'versements_prospects', 'versements_vendeurs',
+  'commandes_clients', 'commandes_prospects', 'bons_chargement', 'dechargements_camion',
+  'retours_vente', 'retours_achat', 'retours_vendeur',
+] as const;
+
+async function creerIndexUniquesNumeros(): Promise<void> {
+  for (const table of TABLES_NUMEROTEES) {
+    try {
+      await pool!.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS ux_${table}_numero ON ${table} (numero)`
+      );
+    } catch (err: any) {
+      console.warn(
+        `[PostgreSQL] Index unique ${table}.numero NON créé (${
+          err?.code === '23505' ? 'doublons existants' : err?.message
+        }). Doublons : SELECT numero, COUNT(*) FROM ${table} GROUP BY numero HAVING COUNT(*) > 1;`
+      );
+    }
+  }
+}
+
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_config (
   key TEXT PRIMARY KEY,
   value JSONB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS compteurs (
+  prefixe TEXT PRIMARY KEY,
+  derniere_valeur BIGINT NOT NULL CHECK (derniere_valeur >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS marques (
@@ -599,6 +628,12 @@ function buildTableData(): Record<
         Number(c.bloquer_si_depasse ? 1 : 0),
       ]),
     },
+    compteurs: {
+      columns: ['prefixe', 'derniere_valeur'],
+      rows: Object.entries(store.compteurs)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([prefixe, valeur]) => [prefixe, valeur]),
+    },
     marques: {
       columns: ['id', 'nom', 'nom_normalise', 'date_creation'],
       rows: store.marques.map((m) => [
@@ -1133,6 +1168,12 @@ async function hydrateFromPostgres(): Promise<void> {
     'SELECT * FROM profils_entreprise ORDER BY id'
   );
 
+  store.compteurs = Object.fromEntries(
+    (await q<{ prefixe: string; derniere_valeur: string | number }>(
+      'SELECT prefixe, derniere_valeur FROM compteurs'
+    )).map((r) => [r.prefixe, Number(r.derniere_valeur)])
+  );
+
   const cfgRows = await q<{ key: string; value: any }>('SELECT key, value FROM app_config');
   for (const row of cfgRows) {
     if (row.key === 'document_profils' && row.value) store.document_profils = row.value;
@@ -1253,6 +1294,7 @@ export async function initPostgresStore(): Promise<void> {
     pgActive = true;
 
     await pool.query(SCHEMA_SQL);
+    await creerIndexUniquesNumeros();
     const countRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM utilisateurs');
     const cnt = Number(countRes.rows[0]?.cnt || 0);
 
