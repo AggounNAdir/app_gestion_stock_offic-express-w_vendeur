@@ -65,6 +65,18 @@ function forbidReadOnly(req: AdminReq, res: Response): boolean {
   return false;
 }
 
+// Verrou global : aucun rôle en lecture seule ne peut muter l'état via /api/bureau/*
+bureauRouter.use((req: AdminReq, res, next) => {
+  if (
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+    req.path !== '/analyse-produits' &&
+    forbidReadOnly(req, res)
+  ) {
+    return;
+  }
+  next();
+});
+
 // ── Session Info ──
 bureauRouter.get('/me', (req: AdminReq, res) => {
   const u = req.adminUser!;
@@ -111,15 +123,65 @@ bureauRouter.get('/dashboard', checkPage('dashboard'), (_req, res) => {
 });
 
 bureauRouter.get('/store', checkPage('comptabilite'), (_req, res) => {
+  const clientNameById = new Map(store.clients.map((c) => [c.id, c.nom]));
+  const fournNameById = new Map(store.fournisseurs.map((f) => [f.id, f.nom]));
+
+  const bonsAchatEnrichis = store.bons_achat.map((ba) => {
+    let htSum = 0;
+    let ttcSum = 0;
+    for (const l of ba.lignes || []) {
+      const p = store.produits.find((pr) => pr.id === l.produit_id);
+      const qte = Number(l.quantite || 0);
+      const pu = Number(l.prix_unitaire || 0);
+      const tvaTaux = Number(l.tva_taux ?? p?.tva ?? 0);
+      const ht =
+        l.total_ht !== undefined ? Number(l.total_ht) : Number((qte * pu).toFixed(2));
+      const ttc =
+        l.total_ttc !== undefined
+          ? Number(l.total_ttc)
+          : Number(l.total ?? ht * (1 + tvaTaux / 100));
+      htSum += ht;
+      ttcSum += ttc;
+    }
+    const total_ht = Number(htSum.toFixed(2));
+    const total_ttc = Number((ttcSum || ba.total).toFixed(2));
+    const tva_total = Number(Math.max(0, total_ttc - total_ht).toFixed(2));
+    return {
+      ...ba,
+      fournisseur_nom: fournNameById.get(ba.fournisseur_id) || `Fournisseur #${ba.fournisseur_id}`,
+      total_ht,
+      tva_total,
+      total_ttc,
+    };
+  });
+
   res.json({
     produits: store.produits,
     clients: store.clients.map(({ password_hash: _ph, ...c }) => c),
     fournisseurs: store.fournisseurs,
-    bons_vente: store.bons_vente,
-    bons_achat: store.bons_achat,
-    factures: store.factures,
+    bons_vente: store.bons_vente.map((b) => ({
+      ...b,
+      client_nom: clientNameById.get(b.client_id) || 'Client',
+    })),
+    bons_achat: bonsAchatEnrichis,
+    retours_vente: store.retours_vente.map((r) => ({
+      ...r,
+      tiers_nom: clientNameById.get(r.client_id) || 'Client',
+    })),
+    retours_achat: store.retours_achat.map((r) => ({
+      ...r,
+      tiers_nom: fournNameById.get(r.fournisseur_id) || 'Fournisseur',
+    })),
+    factures: store.factures.map((f) => ({
+      ...f,
+      client_nom: clientNameById.get(f.client_id) || '',
+    })),
+    caisses: store.caisses,
+    mouvements_caisse: store.mouvements_caisse,
+    mouvements_stock: store.mouvements_stock,
     depenses: [],
     versements_clients: store.versements_clients,
+    versements_fournisseurs: store.versements_fournisseurs,
     devis: store.devis,
   });
 });
@@ -148,6 +210,7 @@ bureauRouter.get('/produits', checkPage('produits'), (req, res) => {
 });
 
 bureauRouter.post('/produits', checkPage('produits'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const b = req.body || {};
   const designation = String(b.designation || '').trim();
   if (!designation) {
@@ -232,6 +295,12 @@ bureauRouter.post(
       res
         .status(400)
         .json({ detail: 'Aucune ligne à importer dans le fichier.' });
+      return;
+    }
+    if (rows.length > 5000) {
+      res
+        .status(400)
+        .json({ detail: 'Import limité à 5 000 lignes par opération.' });
       return;
     }
 
@@ -428,6 +497,7 @@ bureauRouter.post(
 );
 
 bureauRouter.put('/produits/:id', checkPage('produits'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const id = Number(req.params.id);
   const prod = store.produits.find((p) => p.id === id && p.supprime === 0);
   if (!prod) {
@@ -537,7 +607,8 @@ bureauRouter.get('/prix-speciaux', checkPage('grille_prix'), (_req, res) => {
   );
 });
 
-bureauRouter.post('/prix-speciaux', checkPage('grille_prix'), (req, res) => {
+bureauRouter.post('/prix-speciaux', checkPage('grille_prix'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const { client_id, produit_id, prix_special, date_debut, date_fin } =
     req.body || {};
   const cid = Number(client_id);
@@ -579,7 +650,8 @@ bureauRouter.post('/prix-speciaux', checkPage('grille_prix'), (req, res) => {
 bureauRouter.delete(
   '/prix-speciaux/:id',
   checkPage('grille_prix'),
-  (req, res) => {
+  (req: AdminReq, res) => {
+    if (forbidReadOnly(req, res)) return;
     const idx = store.prix_speciaux_clients.findIndex(
       (x) => x.id === Number(req.params.id)
     );
@@ -605,7 +677,8 @@ bureauRouter.get('/prix-paliers', checkPage('grille_prix'), (_req, res) => {
   );
 });
 
-bureauRouter.post('/prix-paliers', checkPage('grille_prix'), (req, res) => {
+bureauRouter.post('/prix-paliers', checkPage('grille_prix'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const { produit_id, niveau, qte_min, prix } = req.body || {};
   const pid = Number(produit_id);
   const qte = Number(qte_min);
@@ -645,6 +718,13 @@ bureauRouter.post('/clients', checkPage('clients'), (req: AdminReq, res) => {
     String(b.code || '').trim() ||
     prochainNumero('CLT-'
     );
+  const rawPassword = b.password ? String(b.password).trim() : '';
+  if (rawPassword && rawPassword.length < 8) {
+    res.status(400).json({
+      detail: 'Le mot de passe du portail client doit contenir au moins 8 caractères.',
+    });
+    return;
+  }
   const client = {
     id: store.nextId('clients'),
     code,
@@ -656,7 +736,7 @@ bureauRouter.post('/clients', checkPage('clients'), (req: AdminReq, res) => {
     solde: Number(b.solde || 0),
     niveau_prix: b.niveau_prix || 'detail',
     portail_actif: b.portail_actif ? 1 : 0,
-    password_hash: b.password ? hashPassword(String(b.password)) : null,
+    password_hash: rawPassword ? hashPassword(rawPassword) : null,
     latitude: b.latitude ?? null,
     longitude: b.longitude ?? null,
     vendeur_id: b.vendeur_id ? Number(b.vendeur_id) : null,
@@ -672,7 +752,8 @@ bureauRouter.get('/fournisseurs', checkPage('fournisseurs'), (_req, res) => {
   res.json(store.fournisseurs);
 });
 
-bureauRouter.post('/fournisseurs', checkPage('fournisseurs'), (req, res) => {
+bureauRouter.post('/fournisseurs', checkPage('fournisseurs'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const b = req.body || {};
   const nom = String(b.nom || '').trim();
   if (!nom) {
@@ -721,13 +802,21 @@ bureauRouter.put('/clients/:id', checkPage('clients'), (req: AdminReq, res) => {
     client.bloquer_si_depasse = Number(b.bloquer_si_depasse) ? 1 : 0;
   }
   if (b.password && String(b.password).trim()) {
-    client.password_hash = hashPassword(String(b.password).trim());
+    const pwd = String(b.password).trim();
+    if (pwd.length < 8) {
+      res.status(400).json({
+        detail: 'Le mot de passe du portail client doit contenir au moins 8 caractères.',
+      });
+      return;
+    }
+    client.password_hash = hashPassword(pwd);
   }
   const { password_hash: _ph, ...safe } = client;
   res.json(safe);
 });
 
-bureauRouter.put('/fournisseurs/:id', checkPage('fournisseurs'), (req, res) => {
+bureauRouter.put('/fournisseurs/:id', checkPage('fournisseurs'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const fourn = store.fournisseurs.find((f) => f.id === Number(req.params.id));
   if (!fourn) {
     res.status(404).json({ detail: 'Fournisseur introuvable.' });
@@ -874,7 +963,13 @@ bureauRouter.get('/bons-vente', checkPage('bons_vente'), (_req, res) => {
     store.bons_vente
       .map((b) => {
         const client = store.clients.find((c) => c.id === b.client_id);
-        const facture = store.factures.find((f) => f.bon_vente_id === b.id);
+        const facture = store.factures.find(
+          (f) =>
+            f.bon_vente_id === b.id &&
+            f.type_facture !== 'AVOIR' &&
+            f.statut !== 'Annulée par avoir' &&
+            f.statut !== 'Annulée'
+        );
         let totalCartons = 0;
         let totalPieces = 0;
         const lignesEnrichies = (b.lignes || []).map((l) => {
@@ -1370,6 +1465,7 @@ bureauRouter.post(
   '/bons-achat',
   checkPage('bons_achat'),
   (req: AdminReq, res) => {
+    if (forbidReadOnly(req, res)) return;
     const b = req.body || {};
     const fourn = store.fournisseurs.find(
       (f) => f.id === Number(b.fournisseur_id)
@@ -1493,33 +1589,60 @@ bureauRouter.get('/factures', checkPage('factures'), (_req, res) => {
   );
 });
 
-bureauRouter.post('/factures', checkPage('factures'), (req, res) => {
+bureauRouter.post('/factures', checkPage('factures'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const bonId = Number(req.body?.bon_vente_id);
   const bon = store.bons_vente.find((b) => b.id === bonId);
   if (!bon) {
     res.status(404).json({ detail: 'Bon de vente introuvable.' });
     return;
   }
-  if (store.factures.some((f) => f.bon_vente_id === bon.id)) {
-    res.status(409).json({ detail: 'Ce bon est déjà facturé.' });
+  if (bon.statut === 'Annulé') {
+    res.status(409).json({ detail: 'Impossible de facturer un bon de vente annulé.' });
+    return;
+  }
+  if (
+    store.factures.some(
+      (f) =>
+        f.bon_vente_id === bon.id &&
+        f.type_facture !== 'AVOIR' &&
+        f.statut !== 'Annulée par avoir' &&
+        f.statut !== 'Annulée'
+    )
+  ) {
+    res.status(409).json({ detail: 'Ce bon est déjà facturé par une facture active.' });
     return;
   }
   const today = String(req.body?.date_facture || new Date().toISOString().slice(0, 10));
+  const tvaReelle =
+    bon.total_ht > 0
+      ? Number(((Number(bon.tva_total || 0) / bon.total_ht) * 100).toFixed(2))
+      : Number(req.body?.tva ?? 0);
   const fac = {
     id: store.nextId('factures'),
-    numero: prochainNumero(`FAC-${today.replace(/-/g, '')}-`
-    ),
+    numero: prochainNumero(`FAC-${today.replace(/-/g, '')}-`),
     date_facture: today,
     bon_vente_id: bon.id,
     client_id: bon.client_id,
     total_ht: bon.total_ht,
-    tva: Number(req.body?.tva ?? 19),
+    tva: tvaReelle,
     total_ttc: bon.total_ttc,
     statut: 'Émise',
+    type_facture: 'FACTURE' as const,
+    facture_origine_id: null,
+    facture_origine_numero: null,
+    motif_avoir: null,
     date_echeance: req.body?.date_echeance || null,
     observations: req.body?.observations || `Facture sur ${bon.numero}`,
   };
   store.factures.push(fac);
+  ajouterAudit({
+    action: 'CREATION_FACTURE',
+    utilisateur: req.adminUser!.nom_complet,
+    cible_type: 'facture',
+    cible_id: fac.id,
+    details: `${fac.numero} sur ${bon.numero} · TTC ${fac.total_ttc} DA`,
+  });
   res.status(201).json(fac);
 });
 
@@ -1596,6 +1719,9 @@ bureauRouter.post(
     const numero = prochainNumero(`BV-${today.replace(/-/g, '')}-`
     );
 
+    let totalHT = 0;
+    let totalTVA = 0;
+    let totalTTC = 0;
     const lignes = cmd.lignes.map((l) => {
       const prod = store.produits.find((p) => p.id === l.produit_id);
       const qteBase = l.quantite * (l.facteur_conversion || 1);
@@ -1617,6 +1743,16 @@ bureauRouter.post(
           utilisateur: req.adminUser!.nom_complet,
         });
       }
+      const tvaTaux = Number(prod?.tva ?? 0);
+      const ttcLigne = Number(Number(l.total || 0).toFixed(2));
+      const htLigne =
+        tvaTaux > 0
+          ? Number((ttcLigne / (1 + tvaTaux / 100)).toFixed(2))
+          : ttcLigne;
+      const tvaLigne = Number((ttcLigne - htLigne).toFixed(2));
+      totalHT += htLigne;
+      totalTVA += tvaLigne;
+      totalTTC += ttcLigne;
       return {
         id: store.nextId('lignes_vente'),
         bon_id: bonId,
@@ -1624,13 +1760,17 @@ bureauRouter.post(
         designation: l.designation,
         quantite: qteBase,
         prix_unitaire: l.prix_unitaire,
-        total: l.total,
-        total_ht: Number((l.total / 1.19).toFixed(2)),
-        tva_taux: 19,
-        total_tva: Number((l.total - l.total / 1.19).toFixed(2)),
-        total_ttc: l.total,
+        total: ttcLigne,
+        total_ht: htLigne,
+        tva_taux: tvaTaux,
+        total_tva: tvaLigne,
+        total_ttc: ttcLigne,
       };
     });
+
+    const totalTTCFinal = Number((totalTTC || cmd.montant_total).toFixed(2));
+    const totalHTFinal = Number(totalHT.toFixed(2));
+    const totalTVAFinal = Number((totalTTCFinal - totalHTFinal).toFixed(2));
 
     const bon = {
       id: bonId,
@@ -1640,12 +1780,12 @@ bureauRouter.post(
       vendeur_id: cmd.vendeur_id ?? null,
       depot_id: depotId,
       depot_nom: depotNom,
-      total: cmd.montant_total,
-      total_ht: Number((cmd.montant_total / 1.19).toFixed(2)),
-      tva_total: Number((cmd.montant_total - cmd.montant_total / 1.19).toFixed(2)),
-      total_ttc: cmd.montant_total,
+      total: totalTTCFinal,
+      total_ht: totalHTFinal,
+      tva_total: totalTVAFinal,
+      total_ttc: totalTTCFinal,
       montant_verse: 0,
-      reste_payer: cmd.montant_total,
+      reste_payer: totalTTCFinal,
       statut: 'Validé',
       observations: `Validation commande ${cmd.numero}`,
       lignes,
@@ -1716,6 +1856,7 @@ bureauRouter.get('/versements', checkPage('versements'), (_req, res) => {
 });
 
 bureauRouter.post('/versements', checkPage('versements'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
   const b = req.body || {};
   const type = String(b.type || 'client');
   const montant = Number(b.montant || 0);
@@ -2012,9 +2153,9 @@ bureauRouter.post(
       return;
     }
     const { username, nom_complet, password, role } = req.body || {};
-    if (!username || !nom_complet || !password || String(password).length < 6) {
+    if (!username || !nom_complet || !password || String(password).length < 8) {
       res.status(400).json({
-        detail: 'Identifiant, nom complet et mot de passe (min 6 car.) requis.',
+        detail: 'Identifiant, nom complet et mot de passe (min 8 car.) requis.',
       });
       return;
     }

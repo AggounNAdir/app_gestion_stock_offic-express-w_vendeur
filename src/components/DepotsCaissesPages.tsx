@@ -1,4 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Gem,
+  Landmark,
+  LockOpen,
+  Package,
+  RefreshCw,
+  Store,
+  Wallet,
+  Warehouse,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 function getProduitStockDansDepot(prod: any, depotId: number): number {
@@ -257,18 +269,20 @@ export function DepotsPage({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">🏭 Dépôts &amp; Transferts Inter-Dépôts</h2>
+          <h2 className="page-title">
+            <Warehouse size={20} strokeWidth={1.9} /> Dépôts &amp; Transferts Inter-Dépôts
+          </h2>
           <p className="page-subtitle">
             Gestion multi-entrepôts, stocks ventilés par dépôt et bons de transfert
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-muted" onClick={load}>
-            🔄 Actualiser
+            <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
           </button>
           {canTransfer && activeDepots.length >= 2 && (
             <button className="btn btn-orange" onClick={openNewTransfert}>
-              🔄 Nouveau Transfert
+              <ArrowLeftRight size={15} strokeWidth={1.8} /> Nouveau Transfert
             </button>
           )}
           {canManage && (
@@ -284,26 +298,34 @@ export function DepotsPage({
 
       <div className="kpi-grid">
         <div className="card">
-          <div className="kpi-label">🏭 Dépôts Actifs</div>
+          <div className="kpi-label">
+            <Warehouse size={14} strokeWidth={1.8} /> Dépôts Actifs
+          </div>
           <div className="kpi-value" style={{ color: 'var(--accent)' }}>
             {activeDepots.length}{' '}
             <span style={{ fontSize: 13, color: 'var(--muted)' }}>/ {depots.length}</span>
           </div>
         </div>
         <div className="card">
-          <div className="kpi-label">📦 Stock Global Cumulé</div>
+          <div className="kpi-label">
+            <Package size={14} strokeWidth={1.8} /> Stock Global Cumulé
+          </div>
           <div className="kpi-value" style={{ color: 'var(--green)' }}>
             {totalUnites.toLocaleString('fr-FR')} <span style={{ fontSize: 13 }}>pcs</span>
           </div>
         </div>
         <div className="card">
-          <div className="kpi-label">💎 Valeur Totale Stock</div>
+          <div className="kpi-label">
+            <Gem size={14} strokeWidth={1.8} /> Valeur Totale Stock
+          </div>
           <div className="kpi-value" style={{ color: 'var(--orange)' }}>
             {fmtDA(totalValeur)}
           </div>
         </div>
         <div className="card">
-          <div className="kpi-label">🔄 Transferts Validés</div>
+          <div className="kpi-label">
+            <ArrowLeftRight size={14} strokeWidth={1.8} /> Transferts Validés
+          </div>
           <div className="kpi-value" style={{ color: 'var(--accent)' }}>
             {transfertsValides}
           </div>
@@ -316,14 +338,14 @@ export function DepotsPage({
           className={`tab-btn ${tab === 'depots' ? 'active' : ''}`}
           onClick={() => setTab('depots')}
         >
-          🏭 Dépôts &amp; Stocks ({depots.length})
+          <Warehouse size={15} strokeWidth={1.8} /> Dépôts &amp; Stocks ({depots.length})
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === 'transferts' ? 'active' : ''}`}
           onClick={() => setTab('transferts')}
         >
-          🔄 Transferts Inter-Dépôts ({transferts.length})
+          <ArrowLeftRight size={15} strokeWidth={1.8} /> Transferts Inter-Dépôts ({transferts.length})
         </button>
       </div>
 
@@ -1264,18 +1286,20 @@ export function CaissesPage({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">💰 Multi-Caisses, Sessions &amp; Trésorerie</h2>
+          <h2 className="page-title">
+            <Landmark size={20} strokeWidth={1.9} /> Multi-Caisses, Sessions &amp; Trésorerie
+          </h2>
           <p className="page-subtitle">
             Caisses comptoir, coffre, banques, ouverture/clôture de caisse et journal de trésorerie
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-muted" onClick={load}>
-            🔄 Actualiser
+            <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
           </button>
           {canManage && activeCaisses.length >= 2 && (
             <button className="btn btn-orange" onClick={openTransfertModal}>
-              🔁 Transfert Inter-Caisses
+              <ArrowLeftRight size={15} strokeWidth={1.8} /> Transfert Inter-Caisses
             </button>
           )}
           {canManage && (
@@ -1291,26 +1315,34 @@ export function CaissesPage({
 
       <div className="kpi-grid">
         <div className="card">
-          <div className="kpi-label">💵 Trésorerie Totale Active</div>
+          <div className="kpi-label">
+            <Wallet size={14} strokeWidth={1.8} /> Trésorerie Totale Active
+          </div>
           <div className="kpi-value" style={{ color: 'var(--green)' }}>
             {fmtDA(totalTresorerie)}
           </div>
         </div>
         <div className="card">
-          <div className="kpi-label">🏪 Caisses Actives</div>
+          <div className="kpi-label">
+            <Store size={14} strokeWidth={1.8} /> Caisses Actives
+          </div>
           <div className="kpi-value" style={{ color: 'var(--accent)' }}>
             {activeCaisses.length}{' '}
             <span style={{ fontSize: 13, color: 'var(--muted)' }}>/ {caisses.length}</span>
           </div>
         </div>
         <div className="card">
-          <div className="kpi-label">🔓 Sessions Ouvertes</div>
+          <div className="kpi-label">
+            <LockOpen size={14} strokeWidth={1.8} /> Sessions Ouvertes
+          </div>
           <div className="kpi-value" style={{ color: 'var(--orange)' }}>
             {openSessionsCount}
           </div>
         </div>
         <div className="card">
-          <div className="kpi-label">🔁 Transferts de Fonds</div>
+          <div className="kpi-label">
+            <ArrowLeftRight size={14} strokeWidth={1.8} /> Transferts de Fonds
+          </div>
           <div className="kpi-value" style={{ color: 'var(--accent)' }}>
             {transferts.length}
           </div>
@@ -1323,14 +1355,14 @@ export function CaissesPage({
           className={`tab-btn ${tab === 'caisses' ? 'active' : ''}`}
           onClick={() => setTab('caisses')}
         >
-          💰 Caisses &amp; Sessions ({caisses.length})
+          <Landmark size={15} strokeWidth={1.8} /> Caisses &amp; Sessions ({caisses.length})
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === 'journal' ? 'active' : ''}`}
           onClick={() => setTab('journal')}
         >
-          📒 Journal de Trésorerie ({mouvements.length})
+          <BookOpen size={15} strokeWidth={1.8} /> Journal de Trésorerie ({mouvements.length})
         </button>
         <button
           type="button"

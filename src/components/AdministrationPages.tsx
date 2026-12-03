@@ -1,4 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Building2,
+  FileSpreadsheet,
+  FileText,
+  Globe,
+  Link2,
+  Printer,
+  Receipt,
+  RotateCcw,
+  ScrollText,
+  ShieldCheck,
+  Tag,
+  Trash2,
+} from 'lucide-react';
 import { apiFetch, THEMES } from '../api.ts';
 import type { ThemeKey } from '../api.ts';
 
@@ -121,7 +137,9 @@ export function UtilisateursPage({ token }: { token: string }) {
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">🔐 Utilisateurs &amp; Droits RBAC</h2>
+          <h2 className="page-title">
+            <ShieldCheck size={20} strokeWidth={1.9} /> Utilisateurs &amp; Droits RBAC
+          </h2>
           <p className="page-subtitle">Gestion des accès, rôles, activation et mots de passe</p>
         </div>
       </div>
@@ -130,16 +148,18 @@ export function UtilisateursPage({ token }: { token: string }) {
       {message && <div className="alert-box alert-success">{message}</div>}
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <h4 style={{ margin: '0 0 8px' }}>🔗 Accès Séparés des Portails (Sécurité)</h4>
+        <h4 className="icon-inline" style={{ margin: '0 0 8px' }}>
+          <Link2 size={15} strokeWidth={1.9} /> Accès Séparés des Portails (Sécurité)
+        </h4>
         <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--muted)' }}>
           La connexion Bureau / Administration est masquée de l'écran client. Partagez uniquement le lien client ci-dessous :
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12 }}>
-          <div style={{ padding: '6px 10px', borderRadius: 8, background: 'var(--bg)', border: '1px solid var(--border)' }}>
-            🏢 <strong>Bureau / Admin / Comptable :</strong> <code>{window.location.origin}/bureau</code>
+          <div className="icon-inline" style={{ padding: '6px 10px', borderRadius: 8, background: 'var(--bg)', border: '1px solid var(--border)' }}>
+            <Building2 size={14} strokeWidth={1.8} /> <strong>Bureau / Admin / Comptable :</strong> <code>{window.location.origin}/bureau</code>
           </div>
-          <div style={{ padding: '6px 10px', borderRadius: 8, background: 'var(--bg)', border: '1px solid var(--border)' }}>
-            🌐 <strong>Portail Client :</strong> <code>{window.location.origin}/client</code>
+          <div className="icon-inline" style={{ padding: '6px 10px', borderRadius: 8, background: 'var(--bg)', border: '1px solid var(--border)' }}>
+            <Globe size={14} strokeWidth={1.8} /> <strong>Portail Client :</strong> <code>{window.location.origin}/client</code>
           </div>
         </div>
       </div>
@@ -379,15 +399,17 @@ export function JournalAuditPage({ token }: { token: string }) {
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">🗂️ Journal d'Audit (Lecture seule)</h2>
+          <h2 className="page-title">
+            <ScrollText size={20} strokeWidth={1.9} /> Journal d'Audit (Lecture seule)
+          </h2>
           <p className="page-subtitle">Traçabilité complète des actions critiques et connexions</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-muted" onClick={exportCsv}>
-            📄 Export CSV
+            <FileSpreadsheet size={15} strokeWidth={1.8} /> Export CSV
           </button>
           <button className="btn btn-muted" onClick={() => window.print()}>
-            🖨 Imprimer
+            <Printer size={15} strokeWidth={1.8} /> Imprimer
           </button>
         </div>
       </div>
@@ -784,21 +806,23 @@ export function ProfilDocsAndSystemSection({
     <div style={{ display: 'grid', gap: 16, marginTop: 20 }}>
       {/* Association Profil -> Document */}
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>📄 Association Profil Entreprise → Type de Document</h3>
+        <h3 className="icon-inline" style={{ marginTop: 0 }}>
+          <FileText size={17} strokeWidth={1.9} /> Association Profil Entreprise → Type de Document
+        </h3>
         <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: -6 }}>
           Choisissez quel profil société est imprimé par défaut selon la nature du document.
         </p>
         <form onSubmit={saveDocConfig} className="form-grid">
           {(
             [
-              ['facture', '🧾 Factures'],
-              ['bon_livraison', '🏷️ Bons de Livraison / Vente'],
-              ['devis', '📝 Devis / Proforma'],
-              ['situation', '📊 Relevés de Situation'],
+              ['facture', 'Factures', <Receipt key="i" size={13} strokeWidth={1.8} />],
+              ['bon_livraison', 'Bons de Livraison / Vente', <Tag key="i" size={13} strokeWidth={1.8} />],
+              ['devis', 'Devis / Proforma', <FileText key="i" size={13} strokeWidth={1.8} />],
+              ['situation', 'Relevés de Situation', <BarChart3 key="i" size={13} strokeWidth={1.8} />],
             ] as const
-          ).map(([field, label]) => (
+          ).map(([field, label, icon]) => (
             <div key={field} className="form-field">
-              <label>{label}</label>
+              <label className="icon-inline">{icon} {label}</label>
               <select
                 className="select"
                 value={docConfig[field]}
@@ -1021,7 +1045,9 @@ export function ProfilDocsAndSystemSection({
 
       {/* Maintenance Système */}
       <div className="card" style={{ borderColor: 'var(--red)' }}>
-        <h3 style={{ marginTop: 0, color: 'var(--red)' }}>⚠️ Maintenance Système</h3>
+        <h3 className="icon-inline" style={{ marginTop: 0, color: 'var(--red)' }}>
+          <AlertTriangle size={17} strokeWidth={1.9} /> Maintenance Système
+        </h3>
         <p style={{ color: 'var(--muted)', fontSize: 12 }}>
           Remettez à zéro uniquement les opérations, ou supprimez l'ensemble des données de test (produits, clients, fournisseurs, commandes et bons de vente) tout en conservant votre profil entreprise et vos comptes utilisateurs.
         </p>
@@ -1034,7 +1060,7 @@ export function ProfilDocsAndSystemSection({
               setShowResetModal(true);
             }}
           >
-            💣 Réinitialiser les Documents à Zéro
+            <RotateCcw size={15} strokeWidth={1.8} /> Réinitialiser les Documents à Zéro
           </button>
           <button
             type="button"
@@ -1044,7 +1070,7 @@ export function ProfilDocsAndSystemSection({
               setShowWipeModal(true);
             }}
           >
-            🧹 Supprimer Produits, Clients, Fournisseurs &amp; Bons de Test
+            <Trash2 size={15} strokeWidth={1.8} /> Supprimer Produits, Clients, Fournisseurs &amp; Bons de Test
           </button>
         </div>
       </div>

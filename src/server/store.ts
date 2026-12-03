@@ -188,6 +188,10 @@ export interface Facture {
   statut: string;
   date_echeance?: string | null;
   observations?: string | null;
+  type_facture?: 'FACTURE' | 'AVOIR';
+  facture_origine_id?: number | null;
+  facture_origine_numero?: string | null;
+  motif_avoir?: string | null;
 }
 
 export interface VersementClient {
@@ -431,6 +435,9 @@ export interface LigneRetour {
   designation: string;
   quantite: number;
   prix_unitaire: number;
+  tva_taux?: number;
+  total_ht?: number;
+  total_tva?: number;
   total: number;
 }
 
@@ -442,7 +449,12 @@ export interface RetourVente {
   client_id: number;
   depot_id?: number | null;
   depot_nom?: string | null;
+  total_ht?: number;
+  tva_total?: number;
   total: number;
+  caisse_id?: number | null;
+  caisse_nom?: string | null;
+  rembourse_caisse?: boolean;
   motif?: string | null;
   observations?: string | null;
   statut: string;
@@ -457,6 +469,8 @@ export interface RetourAchat {
   fournisseur_id: number;
   depot_id?: number | null;
   depot_nom?: string | null;
+  total_ht?: number;
+  tva_total?: number;
   total: number;
   motif?: string | null;
   observations?: string | null;

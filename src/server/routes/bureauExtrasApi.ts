@@ -39,6 +39,7 @@ import type {
   BonVente,
   DechargementCamion,
   Devis,
+  Facture,
   LigneDevis,
   LigneRetour,
   LigneVente,
@@ -1106,7 +1107,7 @@ bureauExtrasRouter.delete('/bons-achat/:id', checkPage('bons_achat'), (req: Admi
   res.json({ ok: true });
 });
 
-// ── Factures : Modification & Suppression ──
+// ── Factures : Immutabilité, Modification restreinte & Émission d'Avoir ──
 bureauExtrasRouter.put('/factures/:id', checkPage('factures'), (req: AdminReq, res) => {
   if (forbidReadOnly(req, res)) return;
   const fac = store.factures.find((f) => f.id === Number(req.params.id));
@@ -1114,7 +1115,65 @@ bureauExtrasRouter.put('/factures/:id', checkPage('factures'), (req: AdminReq, r
     res.status(404).json({ detail: 'Facture introuvable.' });
     return;
   }
+  if (fac.type_facture === 'AVOIR' || fac.statut === 'Annulée par avoir') {
+    res.status(409).json({
+      detail: "Une facture d'avoir ou annulée par avoir est strictement immuable.",
+    });
+    return;
+  }
+
   const b = req.body || {};
+  const estValidee = fac.statut !== 'Brouillon';
+
+  if (estValidee) {
+    const tentativeDate =
+      b.date_facture !== undefined && String(b.date_facture) !== fac.date_facture;
+    const tentativeTva =
+      b.tva !== undefined && Math.abs(Number(b.tva) - fac.tva) > 0.005;
+    const tentativeHt =
+      b.total_ht !== undefined && Math.abs(Number(b.total_ht) - fac.total_ht) > 0.005;
+    const tentativeTtc =
+      b.total_ttc !== undefined && Math.abs(Number(b.total_ttc) - fac.total_ttc) > 0.005;
+    const tentativeAnnul =
+      b.statut !== undefined &&
+      (String(b.statut) === 'Annulée' || String(b.statut) === 'Annulée par avoir');
+
+    if (
+      tentativeDate ||
+      tentativeTva ||
+      tentativeHt ||
+      tentativeTtc ||
+      tentativeAnnul
+    ) {
+      res.status(409).json({
+        detail:
+          "Une facture validée est immuable : montants, TVA, date et annulation directe sont interdits. Émettez une facture d'avoir.",
+      });
+      return;
+    }
+
+    if (b.statut !== undefined) {
+      const autorises = new Set(['Émise', 'Partielle', 'Payée']);
+      if (!autorises.has(String(b.statut))) {
+        res.status(400).json({ detail: 'Statut de règlement invalide.' });
+        return;
+      }
+      fac.statut = String(b.statut);
+    }
+    if (b.date_echeance !== undefined) fac.date_echeance = b.date_echeance || null;
+    if (b.observations !== undefined) fac.observations = b.observations || null;
+
+    ajouterAudit({
+      action: 'MAJ_REGLEMENT_FACTURE',
+      utilisateur: req.adminUser!.nom_complet,
+      cible_type: 'facture',
+      cible_id: fac.id,
+      details: `${fac.numero} -> statut: ${fac.statut}`,
+    });
+    res.json(fac);
+    return;
+  }
+
   if (b.date_facture !== undefined) fac.date_facture = String(b.date_facture);
   if (b.date_echeance !== undefined) fac.date_echeance = b.date_echeance || null;
   if (b.observations !== undefined) fac.observations = b.observations || null;
@@ -1137,8 +1196,131 @@ bureauExtrasRouter.delete('/factures/:id', checkPage('factures'), (req: AdminReq
     res.status(404).json({ detail: 'Facture introuvable.' });
     return;
   }
+  const fac = store.factures[idx];
+  if (fac.statut !== 'Brouillon') {
+    res.status(409).json({
+      detail:
+        "Une facture validée est immuable et ne peut être supprimée. Émettez une facture d'avoir.",
+    });
+    return;
+  }
   store.factures.splice(idx, 1);
   res.json({ ok: true });
+});
+
+bureauExtrasRouter.post('/factures/:id/avoir', checkPage('factures'), (req: AdminReq, res) => {
+  if (forbidReadOnly(req, res)) return;
+  if (!['admin', 'gestionnaire', 'comptable'].includes(String(req.adminUser?.role || ''))) {
+    res.status(403).json({ detail: "Permission insuffisante pour émettre une facture d'avoir." });
+    return;
+  }
+  const fac = store.factures.find((f) => f.id === Number(req.params.id));
+  if (!fac) {
+    res.status(404).json({ detail: 'Facture introuvable.' });
+    return;
+  }
+  if (fac.type_facture === 'AVOIR') {
+    res.status(400).json({ detail: "Impossible d'émettre un avoir sur une facture d'avoir." });
+    return;
+  }
+  const dejaAvoir =
+    fac.statut === 'Annulée par avoir' ||
+    store.factures.some((f) => f.type_facture === 'AVOIR' && f.facture_origine_id === fac.id);
+  if (dejaAvoir) {
+    res.status(409).json({ detail: 'Un avoir a déjà été émis pour cette facture.' });
+    return;
+  }
+
+  const today = String(req.body?.date_facture || new Date().toISOString().slice(0, 10));
+  const motif =
+    String(req.body?.motif || '').trim() || 'Annulation / Régularisation commerciale';
+  const annulerBon = Boolean(req.body?.annuler_bon);
+
+  const avoir: Facture = {
+    id: store.nextId('factures'),
+    numero: prochainNumero(`AV-${today.replace(/-/g, '')}-`),
+    date_facture: today,
+    bon_vente_id: fac.bon_vente_id,
+    client_id: fac.client_id,
+    total_ht: Number((-Math.abs(fac.total_ht)).toFixed(2)),
+    tva: fac.tva,
+    total_ttc: Number((-Math.abs(fac.total_ttc)).toFixed(2)),
+    statut: 'Émise',
+    type_facture: 'AVOIR',
+    facture_origine_id: fac.id,
+    facture_origine_numero: fac.numero,
+    motif_avoir: motif,
+    date_echeance: null,
+    observations: `Avoir sur ${fac.numero} — ${motif}`,
+  };
+
+  fac.statut = 'Annulée par avoir';
+  store.factures.push(avoir);
+
+  let bonAnnule: BonVente | null = null;
+  if (annulerBon && fac.bon_vente_id) {
+    const bon = store.bons_vente.find((b) => b.id === fac.bon_vente_id);
+    if (bon && bon.statut !== 'Annulé') {
+      bon.statut = 'Annulé';
+      const client = store.clients.find((c) => c.id === bon.client_id);
+      if (client && client.code !== 'CLT-COMPTOIR') {
+        client.solde = Math.max(0, Number((client.solde - bon.reste_payer).toFixed(2)));
+      }
+      const targetDepotId = resolveDepotId(bon.depot_id);
+      const targetDepotNom = bon.depot_nom || getDepotNom(targetDepotId);
+      for (const l of bon.lignes) {
+        const prod = store.produits.find((p) => p.id === l.produit_id);
+        if (prod) {
+          const inc = incrementerStock(prod, l.quantite, targetDepotId);
+          enregistrerMouvementStock({
+            produit_id: prod.id,
+            depot_id: targetDepotId,
+            depot_nom: targetDepotNom,
+            type_mouvement: 'ANNULATION_VENTE',
+            stock_avant: inc.avant,
+            stock_apres: inc.apres,
+            cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
+            document_type: 'bon_vente',
+            document_id: bon.id,
+            document_numero: bon.numero,
+            tiers_nom: client?.nom,
+            motif: `Avoir ${avoir.numero} sur ${fac.numero}`,
+            utilisateur: req.adminUser!.nom_complet,
+          });
+        }
+      }
+      if (bon.montant_verse > 0) {
+        enregistrerMouvementCaisse({
+          caisse_id: bon.caisse_id,
+          sens: 'SORTIE',
+          type_operation: 'ANNULATION_VENTE',
+          montant: bon.montant_verse,
+          mode: bon.mode_reglement || 'Espèces',
+          document_type: 'bon_vente',
+          document_id: bon.id,
+          document_numero: bon.numero,
+          tiers_nom: client?.nom,
+          motif: `Remboursement suite avoir ${avoir.numero}`,
+          utilisateur: req.adminUser!.nom_complet,
+        });
+      }
+      bonAnnule = bon;
+    }
+  }
+
+  ajouterAudit({
+    action: 'CREATION_AVOIR_FACTURE',
+    utilisateur: req.adminUser!.nom_complet,
+    cible_type: 'facture',
+    cible_id: avoir.id,
+    details: `${avoir.numero} annule ${fac.numero} (${motif})${bonAnnule ? ` + bon ${bonAnnule.numero} annulé` : ''}`,
+  });
+
+  res.status(201).json({
+    avoir,
+    facture_origine: fac,
+    bon_annule: bonAnnule,
+  });
 });
 
 // ── Commandes Portail : Validation ajustée au stock réel ──
@@ -2407,9 +2589,10 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     )
       return;
     const id = store.nextId('retours_achat');
-    const numero = prochainNumero(`RA-${today.replace(/-/g, '')}-`
-    );
+    const numero = prochainNumero(`RA-${today.replace(/-/g, '')}-`);
     const lignes: LigneRetour[] = [];
+    let totalHT = 0;
+    let totalTVA = 0;
     let total = 0;
     for (const l of lignesIn) {
       const prod = store.produits.find((p) => p.id === Number(l.produit_id));
@@ -2417,9 +2600,12 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
       const qte = Number(l.quantite || 0);
       const pu = Number(l.prix_unitaire ?? prod.prix_achat);
       if (qte <= 0) continue;
+      const tvaTaux = Number(prod.tva || 0);
       const ht = Number((qte * pu).toFixed(2));
-      const tva = Number(((ht * Number(prod.tva || 0)) / 100).toFixed(2));
+      const tva = Number(((ht * tvaTaux) / 100).toFixed(2));
       const tot = Number((ht + tva).toFixed(2));
+      totalHT += ht;
+      totalTVA += tva;
       total += tot;
       const dec = decrementerStock(prod, qte, depotId);
       enregistrerMouvementStock({
@@ -2444,10 +2630,18 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
         designation: prod.designation,
         quantite: qte,
         prix_unitaire: pu,
+        tva_taux: tvaTaux,
+        total_ht: ht,
+        total_tva: tva,
         total: tot,
       });
     }
-    fourn.solde = Math.max(0, Number((fourn.solde - total).toFixed(2)));
+    if (lignes.length === 0) {
+      res.status(400).json({ detail: 'Aucune ligne de retour valide.' });
+      return;
+    }
+    const totalFinal = Number(total.toFixed(2));
+    fourn.solde = Math.max(0, Number((fourn.solde - totalFinal).toFixed(2)));
     const rec: RetourAchat = {
       id,
       numero,
@@ -2456,7 +2650,9 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
       fournisseur_id: fourn.id,
       depot_id: depotId,
       depot_nom: depotNom,
-      total: Number(total.toFixed(2)),
+      total_ht: Number(totalHT.toFixed(2)),
+      tva_total: Number(totalTVA.toFixed(2)),
+      total: totalFinal,
       motif: b.motif || null,
       observations: b.observations || null,
       statut: 'Validé',
@@ -2472,10 +2668,19 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     res.status(404).json({ detail: 'Client introuvable.' });
     return;
   }
-  const id = store.nextId('retours_vente');
-  const numero = prochainNumero(`RV-${today.replace(/-/g, '')}-`
-  );
-  const lignes: LigneRetour[] = [];
+
+  // Pré-calcul des lignes et vérification caisse si remboursement espèces demandé
+  const preparedVente: {
+    prod: (typeof store.produits)[number];
+    qte: number;
+    pu: number;
+    tvaTaux: number;
+    ht: number;
+    tva: number;
+    tot: number;
+  }[] = [];
+  let totalHT = 0;
+  let totalTVA = 0;
   let total = 0;
   for (const l of lignesIn) {
     const prod = store.produits.find((p) => p.id === Number(l.produit_id));
@@ -2483,17 +2688,53 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     const qte = Number(l.quantite || 0);
     const pu = Number(l.prix_unitaire ?? prod.prix_vente);
     if (qte <= 0) continue;
-    const tot = Number((qte * pu).toFixed(2));
+    const tvaTaux = Number(prod.tva || 0);
+    const ht = Number((qte * pu).toFixed(2));
+    const tva = Number(((ht * tvaTaux) / 100).toFixed(2));
+    const tot = Number((ht + tva).toFixed(2));
+    totalHT += ht;
+    totalTVA += tva;
     total += tot;
-    const inc = incrementerStock(prod, qte, depotId);
+    preparedVente.push({ prod, qte, pu, tvaTaux, ht, tva, tot });
+  }
+  if (preparedVente.length === 0) {
+    res.status(400).json({ detail: 'Aucune ligne de retour valide.' });
+    return;
+  }
+
+  const totalFinal = Number(total.toFixed(2));
+  const rembourserCaisse = Boolean(b.rembourser_caisse);
+  let caisseId: number | null = null;
+  let caisseNom: string | null = null;
+  if (rembourserCaisse) {
+    caisseId = resolveCaisseId(b.caisse_id);
+    const caisse = store.caisses.find((c) => c.id === caisseId && c.actif === 1);
+    if (!caisse) {
+      res.status(404).json({ detail: 'Caisse introuvable ou inactive.' });
+      return;
+    }
+    if (caisse.solde_actuel + 0.005 < totalFinal) {
+      res.status(409).json({
+        detail: `Solde caisse insuffisant dans ${caisse.nom} (${caisse.solde_actuel.toFixed(2)} DA disponible) pour rembourser ${totalFinal.toFixed(2)} DA.`,
+      });
+      return;
+    }
+    caisseNom = caisse.nom;
+  }
+
+  const id = store.nextId('retours_vente');
+  const numero = prochainNumero(`RV-${today.replace(/-/g, '')}-`);
+  const lignes: LigneRetour[] = [];
+  for (const item of preparedVente) {
+    const inc = incrementerStock(item.prod, item.qte, depotId);
     enregistrerMouvementStock({
-      produit_id: prod.id,
+      produit_id: item.prod.id,
       depot_id: depotId,
       depot_nom: depotNom,
       type_mouvement: 'RETOUR_VENTE',
       stock_avant: inc.avant,
       stock_apres: inc.apres,
-      cout_unitaire: prod.prix_moyen_pondere || prod.prix_achat,
+      cout_unitaire: item.prod.prix_moyen_pondere || item.prod.prix_achat,
       document_type: 'retour_vente',
       document_id: id,
       document_numero: numero,
@@ -2504,16 +2745,35 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     });
     lignes.push({
       id: store.nextId('lignes_retour_vente'),
-      produit_id: prod.id,
-      designation: prod.designation,
-      quantite: qte,
-      prix_unitaire: pu,
-      total: tot,
+      produit_id: item.prod.id,
+      designation: item.prod.designation,
+      quantite: item.qte,
+      prix_unitaire: item.pu,
+      tva_taux: item.tvaTaux,
+      total_ht: item.ht,
+      total_tva: item.tva,
+      total: item.tot,
     });
   }
-  if (client.code !== 'CLT-COMPTOIR') {
-    client.solde = Math.max(0, Number((client.solde - total).toFixed(2)));
+
+  if (rembourserCaisse && caisseId != null) {
+    enregistrerMouvementCaisse({
+      caisse_id: caisseId,
+      sens: 'SORTIE',
+      type_operation: 'REMBOURSEMENT_RETOUR_CLIENT',
+      montant: totalFinal,
+      mode: 'Espèces',
+      document_type: 'retour_vente',
+      document_id: id,
+      document_numero: numero,
+      tiers_nom: client.nom,
+      motif: b.motif || `Remboursement retour ${numero}`,
+      utilisateur: req.adminUser!.nom_complet,
+    });
+  } else if (client.code !== 'CLT-COMPTOIR') {
+    client.solde = Math.max(0, Number((client.solde - totalFinal).toFixed(2)));
   }
+
   const rec: RetourVente = {
     id,
     numero,
@@ -2522,7 +2782,12 @@ bureauExtrasRouter.post('/retours', checkPage('retours'), (req: AdminReq, res) =
     client_id: client.id,
     depot_id: depotId,
     depot_nom: depotNom,
-    total: Number(total.toFixed(2)),
+    total_ht: Number(totalHT.toFixed(2)),
+    tva_total: Number(totalTVA.toFixed(2)),
+    total: totalFinal,
+    caisse_id: caisseId,
+    caisse_nom: caisseNom,
+    rembourse_caisse: rembourserCaisse,
     motif: b.motif || null,
     observations: b.observations || null,
     statut: 'Validé',
@@ -2591,7 +2856,23 @@ bureauExtrasRouter.delete(
     )
       return;
     const c = store.clients.find((x) => x.id === r.client_id);
-    if (c && c.code !== 'CLT-COMPTOIR') c.solde = Number((c.solde + r.total).toFixed(2));
+    if (r.rembourse_caisse) {
+      enregistrerMouvementCaisse({
+        caisse_id: r.caisse_id,
+        sens: 'ENTREE',
+        type_operation: 'ANNULATION_REMBOURSEMENT_RETOUR',
+        montant: r.total,
+        mode: 'Espèces',
+        document_type: 'retour_vente',
+        document_id: r.id,
+        document_numero: r.numero,
+        tiers_nom: c?.nom,
+        motif: `Annulation retour ${r.numero}`,
+        utilisateur: req.adminUser!.nom_complet,
+      });
+    } else if (c && c.code !== 'CLT-COMPTOIR') {
+      c.solde = Number((c.solde + r.total).toFixed(2));
+    }
     for (const l of r.lignes) {
       const p = store.produits.find((x) => x.id === l.produit_id);
       if (p) decrementerStock(p, l.quantite, depotId);
@@ -3454,6 +3735,7 @@ bureauExtrasRouter.get(
         details: cleanName,
       });
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Disposition', `attachment; filename="${cleanName}"`);
       res.send(fs.readFileSync(fullPath, 'utf8'));
       return;
@@ -3468,6 +3750,7 @@ bureauExtrasRouter.get(
       details: `${filename} (export direct)`,
     });
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(JSON.stringify(snapshot, null, 2));
   }
@@ -3623,11 +3906,12 @@ bureauExtrasRouter.post(
       return;
     }
     const np = String(req.body?.password || '');
-    if (np.length < 6) {
-      res.status(400).json({ detail: 'Mot de passe min 6 caractères requis.' });
+    if (np.length < 8) {
+      res.status(400).json({ detail: 'Mot de passe min 8 caractères requis.' });
       return;
     }
     u.password_hash = hashPassword(np);
+    u.doit_changer_mdp = 1;
     ajouterAudit({
       action: 'RESET_MDP_UTILISATEUR',
       utilisateur: req.adminUser!.nom_complet,

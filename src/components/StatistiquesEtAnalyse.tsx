@@ -1,4 +1,19 @@
 import React, { useEffect, useState } from 'react';
+import {
+  Award,
+  BarChart3,
+  Calendar,
+  CheckCircle2,
+  Download,
+  FileCode2,
+  FlaskConical,
+  Printer,
+  RefreshCw,
+  ShoppingCart,
+  Tag,
+  TrendingUp,
+  UserCheck,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 function downloadBlob(content: string, filename: string, mime: string) {
@@ -86,13 +101,15 @@ export function StatistiquesPage({ token }: { token: string }) {
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">📊 Statistiques &amp; Analyse Commerciale</h2>
+          <h2 className="page-title">
+            <BarChart3 size={20} strokeWidth={1.9} /> Statistiques &amp; Analyse Commerciale
+          </h2>
           <p className="page-subtitle">
             Synthèse globale, suivi commercial vendeurs, ventes/achats détaillés et analyse produits partenaire.
           </p>
         </div>
         <button className="btn btn-muted" onClick={() => window.print()}>
-          🖨 Imprimer
+          <Printer size={15} strokeWidth={1.8} /> Imprimer
         </button>
       </div>
 
@@ -102,35 +119,37 @@ export function StatistiquesPage({ token }: { token: string }) {
           className={`tab-btn ${tab === 'global' ? 'active' : ''}`}
           onClick={() => setTab('global')}
         >
-          📈 Synthèse &amp; Suivi Commercial
+          <TrendingUp size={15} strokeWidth={1.8} /> Synthèse &amp; Suivi Commercial
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === 'ventes' ? 'active' : ''}`}
           onClick={() => setTab('ventes')}
         >
-          🏷️ Statistiques Ventes
+          <Tag size={15} strokeWidth={1.8} /> Statistiques Ventes
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === 'achats' ? 'active' : ''}`}
           onClick={() => setTab('achats')}
         >
-          🛒 Statistiques Achats
+          <ShoppingCart size={15} strokeWidth={1.8} /> Statistiques Achats
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === 'analyse' ? 'active' : ''}`}
           onClick={() => setTab('analyse')}
         >
-          🔬 Analyse Produits &amp; Partenaire
+          <FlaskConical size={15} strokeWidth={1.8} /> Analyse Produits &amp; Partenaire
         </button>
       </div>
 
       {error && <div className="alert-box alert-error">{error}</div>}
 
       <div className="toolbar">
-        <span style={{ color: 'var(--muted)', fontSize: 12 }}>📅 Du :</span>
+        <span className="icon-inline" style={{ color: 'var(--muted)', fontSize: 12 }}>
+          <Calendar size={14} strokeWidth={1.8} /> Du :
+        </span>
         <input
           type="date"
           className="input"
@@ -145,7 +164,7 @@ export function StatistiquesPage({ token }: { token: string }) {
           onChange={(e) => setAu(e.target.value)}
         />
         <button className="btn" onClick={() => loadAll(du, au)}>
-          📊 Appliquer
+          <BarChart3 size={15} strokeWidth={1.8} /> Appliquer
         </button>
         <button
           className="btn btn-muted"
@@ -155,7 +174,7 @@ export function StatistiquesPage({ token }: { token: string }) {
             loadAll('', '');
           }}
         >
-          🔄 Réinitialiser
+          <RefreshCw size={15} strokeWidth={1.8} /> Réinitialiser
         </button>
       </div>
 
@@ -182,7 +201,9 @@ export function StatistiquesPage({ token }: { token: string }) {
             </div>
           </div>
 
-          <h3 style={{ margin: '12px 0 8px' }}>👔 Suivi Commercial par Vendeur</h3>
+          <h3 className="icon-inline" style={{ margin: '12px 0 8px' }}>
+            <UserCheck size={17} strokeWidth={1.9} /> Suivi Commercial par Vendeur
+          </h3>
           <div className="table-wrap" style={{ marginBottom: 16 }}>
             <table>
               <thead>
@@ -212,7 +233,9 @@ export function StatistiquesPage({ token }: { token: string }) {
             </table>
           </div>
 
-          <h3 style={{ margin: '12px 0 8px' }}>🏆 Top Produits Vendus</h3>
+          <h3 className="icon-inline" style={{ margin: '12px 0 8px' }}>
+            <Award size={17} strokeWidth={1.9} /> Top Produits Vendus
+          </h3>
           <div className="table-wrap">
             <table>
               <thead>
@@ -251,7 +274,7 @@ export function StatistiquesPage({ token }: { token: string }) {
                 )
               }
             >
-              📥 Exporter CSV
+              <Download size={15} strokeWidth={1.8} /> Exporter CSV
             </button>
             <button
               className="btn btn-muted"
@@ -268,7 +291,7 @@ export function StatistiquesPage({ token }: { token: string }) {
                 )
               }
             >
-              📄 Exporter HTML
+              <FileCode2 size={15} strokeWidth={1.8} /> Exporter HTML
             </button>
           </div>
           <div className="card" style={{ marginBottom: 14 }}>
@@ -318,7 +341,7 @@ export function StatistiquesPage({ token }: { token: string }) {
                 )
               }
             >
-              📥 Exporter CSV
+              <Download size={15} strokeWidth={1.8} /> Exporter CSV
             </button>
             <button
               className="btn btn-muted"
@@ -335,7 +358,7 @@ export function StatistiquesPage({ token }: { token: string }) {
                 )
               }
             >
-              📄 Exporter HTML
+              <FileCode2 size={15} strokeWidth={1.8} /> Exporter HTML
             </button>
           </div>
           <div className="card" style={{ marginBottom: 14 }}>
@@ -380,7 +403,7 @@ export function StatistiquesPage({ token }: { token: string }) {
                   style={{ padding: '4px 9px' }}
                   onClick={() => setSelectedProdIds(produits.map((p) => p.id))}
                 >
-                  🔄 Tout sélectionner
+                  <RefreshCw size={13} strokeWidth={1.8} /> Tout sélectionner
                 </button>
                 <button
                   type="button"
@@ -388,7 +411,7 @@ export function StatistiquesPage({ token }: { token: string }) {
                   style={{ padding: '4px 9px' }}
                   onClick={() => setSelectedProdIds([])}
                 >
-                  🔄 Tout désélectionner
+                  <RefreshCw size={13} strokeWidth={1.8} /> Tout désélectionner
                 </button>
                 <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
                   Part Partenaire (%) :
@@ -401,7 +424,7 @@ export function StatistiquesPage({ token }: { token: string }) {
                   />
                 </label>
                 <button type="button" className="btn btn-green" onClick={lancerAnalyse}>
-                  ✅ ANALYSER
+                  <CheckCircle2 size={15} strokeWidth={1.8} /> ANALYSER
                 </button>
               </div>
             </div>

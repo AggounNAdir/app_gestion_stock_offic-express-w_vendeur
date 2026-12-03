@@ -1,4 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import {
+  Factory,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  User,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 export function RetoursPage({ token }: { token: string }) {
@@ -7,6 +14,7 @@ export function RetoursPage({ token }: { token: string }) {
   const [tiersList, setTiersList] = useState<any[]>([]);
   const [produits, setProduits] = useState<any[]>([]);
   const [depots, setDepots] = useState<any[]>([]);
+  const [caisses, setCaisses] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -23,6 +31,8 @@ export function RetoursPage({ token }: { token: string }) {
     date_retour: new Date().toISOString().slice(0, 10),
     motif: 'Produit endommagé',
     observations: '',
+    rembourser_caisse: false,
+    caisse_id: 0,
   });
   const [lignes, setLignes] = useState<
     { produit_id: number; quantite: number; prix_unitaire: number }[]
@@ -32,7 +42,7 @@ export function RetoursPage({ token }: { token: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [retRows, tiers, prods, deps] = await Promise.all([
+      const [retRows, tiers, prods, deps, caissesRes] = await Promise.all([
         apiFetch<any[]>(`/api/bureau/retours?type=${retourType}`, { token }),
         apiFetch<any[]>(
           retourType === 'vente' ? '/api/bureau/clients' : '/api/bureau/fournisseurs',
@@ -40,11 +50,13 @@ export function RetoursPage({ token }: { token: string }) {
         ),
         apiFetch<any[]>('/api/bureau/produits', { token }),
         apiFetch<any[]>('/api/bureau/depots', { token }).catch(() => []),
+        apiFetch<any[]>('/api/bureau/caisses', { token }).catch(() => []),
       ]);
       setRows(retRows);
       setTiersList(tiers);
       setProduits(prods);
       setDepots((Array.isArray(deps) ? deps : []).filter((d) => d.actif === 1));
+      setCaisses((Array.isArray(caissesRes) ? caissesRes : []).filter((c) => c.actif === 1));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur chargement');
     } finally {
@@ -62,12 +74,15 @@ export function RetoursPage({ token }: { token: string }) {
     const firstTiers = tiersList[0]?.id || 0;
     const firstProd = produits[0];
     const defDep = depots.find((d) => d.est_principal === 1) || depots[0];
+    const defCaisse = caisses.find((c) => c.est_defaut === 1) || caisses[0];
     setForm({
       tiers_id: firstTiers,
       depot_id: defDep?.id || 0,
       date_retour: new Date().toISOString().slice(0, 10),
       motif: 'Produit endommagé',
       observations: '',
+      rembourser_caisse: false,
+      caisse_id: defCaisse?.id || 0,
     });
     setLignes(
       firstProd
@@ -94,11 +109,12 @@ export function RetoursPage({ token }: { token: string }) {
           type: retourType,
           ...form,
           depot_id: form.depot_id || undefined,
+          caisse_id: form.rembourser_caisse ? form.caisse_id || undefined : undefined,
           lignes,
         }),
       });
       setShowCreate(false);
-      setMessage('Retour enregistré (stock et solde mis à jour).');
+      setMessage('Retour enregistré (stock, TVA et solde/caisse mis à jour).');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur enregistrement');
@@ -153,7 +169,8 @@ export function RetoursPage({ token }: { token: string }) {
       <div className="page-header">
         <div>
           <h2 className="page-title">
-            ↩️ {retourType === 'vente' ? 'Retours Clients' : 'Retours Fournisseurs'}
+            <RotateCcw size={20} strokeWidth={1.9} />{' '}
+            {retourType === 'vente' ? 'Retours Clients' : 'Retours Fournisseurs'}
           </h2>
           <p className="page-subtitle">
             Gestion des avoirs, réintégrations stock et déductions sur solde tiers.
@@ -164,10 +181,10 @@ export function RetoursPage({ token }: { token: string }) {
             + Nouveau Retour
           </button>
           <button className="btn btn-muted" onClick={() => window.print()}>
-            🖨 Imprimer
+            <Printer size={15} strokeWidth={1.8} /> Imprimer
           </button>
           <button className="btn btn-muted" onClick={load}>
-            🔄 Actualiser
+            <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
           </button>
         </div>
       </div>
@@ -178,14 +195,14 @@ export function RetoursPage({ token }: { token: string }) {
           className={`tab-btn ${retourType === 'vente' ? 'active' : ''}`}
           onClick={() => setRetourType('vente')}
         >
-          👤 Retour Client
+          <User size={15} strokeWidth={1.8} /> Retour Client
         </button>
         <button
           type="button"
           className={`tab-btn ${retourType === 'achat' ? 'active' : ''}`}
           onClick={() => setRetourType('achat')}
         >
-          🏭 Retour Fournisseur
+          <Factory size={15} strokeWidth={1.8} /> Retour Fournisseur
         </button>
       </div>
 
@@ -225,11 +242,23 @@ export function RetoursPage({ token }: { token: string }) {
                       🏭 {r.depot_nom}
                     </div>
                   )}
+                  {r.rembourse_caisse && (
+                    <div style={{ fontSize: 10, color: 'var(--green)' }}>
+                      💵 Remb. {r.caisse_nom || 'Caisse'}
+                    </div>
+                  )}
                 </td>
                 <td>{r.date_retour}</td>
                 <td>{r.tiers_nom}</td>
                 <td>{r.motif || '—'}</td>
-                <td style={{ fontWeight: 700 }}>{fmtDA(r.total)}</td>
+                <td style={{ fontWeight: 700 }}>
+                  {fmtDA(r.total)}
+                  {r.tva_total != null && Number(r.tva_total) > 0 && (
+                    <div style={{ fontSize: 10, fontWeight: 400, color: 'var(--muted)' }}>
+                      HT {fmtDA(r.total_ht)} · TVA {fmtDA(r.tva_total)}
+                    </div>
+                  )}
+                </td>
                 <td style={{ whiteSpace: 'nowrap', display: 'flex', gap: 6 }}>
                   <button
                     className="btn btn-muted"
@@ -361,72 +390,138 @@ export function RetoursPage({ token }: { token: string }) {
                 )}
               </div>
 
-              {lignes.map((l, idx) => (
-                <div key={idx} style={{ display: 'flex', gap: 8 }}>
-                  <select
-                    className="select"
-                    style={{ flex: 2 }}
-                    value={l.produit_id}
-                    onChange={(e) => {
-                      const pid = Number(e.target.value);
-                      const pr = produits.find((p) => p.id === pid);
-                      const copy = [...lignes];
-                      copy[idx] = {
-                        ...copy[idx],
-                        produit_id: pid,
-                        prix_unitaire: pr
-                          ? retourType === 'vente'
-                            ? pr.prix_vente
-                            : pr.prix_achat
-                          : 0,
-                      };
-                      setLignes(copy);
-                    }}
-                  >
-                    {produits.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.designation} (Stock: {p.stock_actuel})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    step="0.01"
-                    className="input"
-                    style={{ width: 90 }}
-                    value={l.quantite}
-                    onChange={(e) => {
-                      const copy = [...lignes];
-                      copy[idx].quantite = Number(e.target.value);
-                      setLignes(copy);
-                    }}
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    className="input"
-                    style={{ width: 100 }}
-                    value={l.prix_unitaire}
-                    onChange={(e) => {
-                      const copy = [...lignes];
-                      copy[idx].prix_unitaire = Number(e.target.value);
-                      setLignes(copy);
-                    }}
-                  />
-                  {lignes.length > 1 && (
-                    <button
-                      type="button"
-                      className="btn btn-red"
-                      style={{ padding: '4px 8px' }}
-                      onClick={() =>
-                        setLignes(lignes.filter((_, i) => i !== idx))
+              {retourType === 'vente' && caisses.length > 0 && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    background: 'var(--sidebar)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 12,
+                    fontSize: 13,
+                  }}
+                >
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={form.rembourser_caisse}
+                      onChange={(e) =>
+                        setForm({ ...form, rembourser_caisse: e.target.checked })
+                      }
+                    />
+                    Rembourser immédiatement depuis une caisse
+                  </label>
+                  {form.rembourser_caisse && (
+                    <select
+                      className="select"
+                      style={{ minWidth: 200 }}
+                      value={form.caisse_id}
+                      onChange={(e) =>
+                        setForm({ ...form, caisse_id: Number(e.target.value) })
                       }
                     >
-                      ✕
-                    </button>
+                      {caisses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nom} ({fmtDA(c.solde_actuel)})
+                        </option>
+                      ))}
+                    </select>
                   )}
                 </div>
-              ))}
+              )}
+
+              <div style={{ display: 'flex', gap: 8, fontSize: 11, color: 'var(--muted)', padding: '0 2px' }}>
+                <span style={{ flex: 2 }}>Produit</span>
+                <span style={{ width: 80 }}>Qté</span>
+                <span style={{ width: 95 }}>P.U. HT</span>
+                <span style={{ width: 55, textAlign: 'right' }}>TVA</span>
+                <span style={{ width: 95, textAlign: 'right' }}>Total TTC</span>
+                <span style={{ width: 30 }} />
+              </div>
+
+              {lignes.map((l, idx) => {
+                const prod = produits.find((p) => p.id === l.produit_id);
+                const tvaTaux = Number(prod?.tva || 0);
+                const ht = Number(l.quantite || 0) * Number(l.prix_unitaire || 0);
+                const ttc = ht * (1 + tvaTaux / 100);
+                return (
+                  <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <select
+                      className="select"
+                      style={{ flex: 2 }}
+                      value={l.produit_id}
+                      onChange={(e) => {
+                        const pid = Number(e.target.value);
+                        const pr = produits.find((p) => p.id === pid);
+                        const copy = [...lignes];
+                        copy[idx] = {
+                          ...copy[idx],
+                          produit_id: pid,
+                          prix_unitaire: pr
+                            ? retourType === 'vente'
+                              ? pr.prix_vente
+                              : pr.prix_achat
+                            : 0,
+                        };
+                        setLignes(copy);
+                      }}
+                    >
+                      {produits.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.designation} (Stock: {p.stock_actuel})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="input"
+                      style={{ width: 80 }}
+                      value={l.quantite}
+                      onChange={(e) => {
+                        const copy = [...lignes];
+                        copy[idx].quantite = Number(e.target.value);
+                        setLignes(copy);
+                      }}
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="input"
+                      style={{ width: 95 }}
+                      value={l.prix_unitaire}
+                      onChange={(e) => {
+                        const copy = [...lignes];
+                        copy[idx].prix_unitaire = Number(e.target.value);
+                        setLignes(copy);
+                      }}
+                    />
+                    <span style={{ width: 55, textAlign: 'right', fontSize: 12, color: 'var(--muted)' }}>
+                      {tvaTaux}%
+                    </span>
+                    <span style={{ width: 95, textAlign: 'right', fontWeight: 600, fontSize: 12 }}>
+                      {fmtDA(ttc)}
+                    </span>
+                    {lignes.length > 1 ? (
+                      <button
+                        type="button"
+                        className="btn btn-red"
+                        style={{ padding: '4px 8px', width: 30 }}
+                        onClick={() =>
+                          setLignes(lignes.filter((_, i) => i !== idx))
+                        }
+                      >
+                        ✕
+                      </button>
+                    ) : (
+                      <span style={{ width: 30 }} />
+                    )}
+                  </div>
+                );
+              })}
 
               <button
                 type="button"
@@ -448,6 +543,34 @@ export function RetoursPage({ token }: { token: string }) {
               >
                 + Ajouter Ligne
               </button>
+
+              {(() => {
+                let sumHt = 0;
+                let sumTva = 0;
+                for (const l of lignes) {
+                  const pr = produits.find((p) => p.id === l.produit_id);
+                  const ht = Number(l.quantite || 0) * Number(l.prix_unitaire || 0);
+                  const tva = (ht * Number(pr?.tva || 0)) / 100;
+                  sumHt += ht;
+                  sumTva += tva;
+                }
+                return (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '10px 12px',
+                      background: 'var(--sidebar)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      fontSize: 13,
+                    }}
+                  >
+                    <span>Total HT : <strong>{fmtDA(sumHt)}</strong> · TVA : <strong>{fmtDA(sumTva)}</strong></span>
+                    <span style={{ fontSize: 15 }}>Total Avoir TTC : <strong style={{ color: 'var(--green)' }}>{fmtDA(sumHt + sumTva)}</strong></span>
+                  </div>
+                );
+              })()}
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button
@@ -536,8 +659,9 @@ export function RetoursPage({ token }: { token: string }) {
                   <tr>
                     <th>Produit</th>
                     <th>Qté</th>
-                    <th>P.U.</th>
-                    <th>Total</th>
+                    <th>P.U. HT</th>
+                    <th>TVA</th>
+                    <th>Total TTC</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -546,14 +670,23 @@ export function RetoursPage({ token }: { token: string }) {
                       <td>{l.designation}</td>
                       <td>{l.quantite}</td>
                       <td>{fmtDA(l.prix_unitaire)}</td>
+                      <td>{l.tva_taux != null ? `${l.tva_taux}%` : '—'}</td>
                       <td style={{ fontWeight: 700 }}>{fmtDA(l.total)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>Total Avoir : {fmtDA(detailItem.total)}</strong>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <div>
+                <strong>Total Avoir TTC : {fmtDA(detailItem.total)}</strong>
+                {detailItem.total_ht != null && (
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    HT : {fmtDA(detailItem.total_ht)} · TVA : {fmtDA(detailItem.tva_total ?? 0)}
+                    {detailItem.rembourse_caisse ? ` · Remboursé via ${detailItem.caisse_nom || 'Caisse'}` : ''}
+                  </div>
+                )}
+              </div>
               <button className="btn" onClick={() => setDetailItem(null)}>
                 Fermer
               </button>
@@ -699,13 +832,15 @@ export function RetoursVendeursPage({ token }: { token: string }) {
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">↩️ Retours Vendeurs (Camion → Dépôt)</h2>
+          <h2 className="page-title">
+            <RotateCcw size={20} strokeWidth={1.9} /> Retours Vendeurs (Camion → Dépôt)
+          </h2>
           <p className="page-subtitle">
             Situation du dépôt (au prix d&apos;achat) :{' '}
             <strong>{fmtDA(data.valeur_depot_achat)}</strong>
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
             className="btn btn-green"
             onClick={() => {
@@ -724,7 +859,7 @@ export function RetoursVendeursPage({ token }: { token: string }) {
             + Demande Retour Vendeur
           </button>
           <button className="btn btn-muted" onClick={load}>
-            🔄 Actualiser
+            <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
           </button>
         </div>
       </div>

@@ -1,7 +1,18 @@
 import React, { useEffect, useState } from 'react';
+import {
+  Building2,
+  Calculator,
+  ClipboardList,
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  ShoppingCart,
+  Unlock,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { apiFetch } from '../api.ts';
 import { PWAInstallButton } from './PWAComponents.tsx';
-import { Eye, EyeOff } from 'lucide-react';
 
 export type SessionState =
   | {
@@ -41,13 +52,13 @@ type BureauRoleFilter =
   | 'caissier'
   | 'lecture_seule';
 
-const BUREAU_ROLE_OPTIONS: { value: BureauRoleFilter; label: string; icon: string }[] = [
-  { value: 'admin', label: 'Administrateur', icon: '🏢' },
-  { value: 'comptable', label: 'Comptable', icon: '📊' },
-  { value: 'gestionnaire', label: 'Gestionnaire', icon: '📋' },
-  { value: 'caissier', label: 'Caissier(ère)', icon: '🛒' },
-  { value: 'lecture_seule', label: 'Lecture seule', icon: '👁️' },
-  { value: '', label: 'Tous / Auto', icon: '🔓' },
+const BUREAU_ROLE_OPTIONS: { value: BureauRoleFilter; label: string; icon: LucideIcon }[] = [
+  { value: 'admin', label: 'Administrateur', icon: Building2 },
+  { value: 'comptable', label: 'Comptable', icon: Calculator },
+  { value: 'gestionnaire', label: 'Gestionnaire', icon: ClipboardList },
+  { value: 'caissier', label: 'Caissier(ère)', icon: ShoppingCart },
+  { value: 'lecture_seule', label: 'Lecture seule', icon: Eye },
+  { value: '', label: 'Tous / Auto', icon: Unlock },
 ];
 
 export function LoginView({
@@ -171,27 +182,49 @@ export function LoginView({
       setLoading(false);
     }
   };
+  const HeaderIcon = isBureauOnly ? Building2 : Globe;
   const headerTitle = isBureauOnly
-    ? '🏢 Espace Bureau & Gestion'
-    : '🌐 Portail Client';
+    ? 'Espace Bureau & Gestion'
+    : 'Portail Client';
 
   const headerSubtitle = isBureauOnly
     ? 'Connexion sécurisée — Administration, Comptabilité & Caisse'
     : 'Suivi de vos commandes, factures et situation client';
-    
+
   if (pending) {
     return (
       <div className="login-screen">
         <div className="login-card">
-          <h3>🔐 Changement de mot de passe obligatoire</h3>
-          <p>Bonjour {pending.nom_complet}, choisissez un nouveau mot de passe (12 caractères minimum).</p>
-          <form onSubmit={handleChangerMdp}>
-            <input type="password" placeholder="Nouveau mot de passe" value={nouveauMdp}
-              onChange={(e) => setNouveauMdp(e.target.value)} autoComplete="new-password" required />
-            <input type="password" placeholder="Confirmer" value={confirmation}
-              onChange={(e) => setConfirmation(e.target.value)} autoComplete="new-password" required />
-            {error && <div style={{ color: 'tomato' }}>{error}</div>}
-            <button type="submit" disabled={loading}>Valider</button>
+          <h3 className="icon-inline" style={{ marginTop: 0 }}>
+            <KeyRound size={18} />
+            <span>Changement de mot de passe obligatoire</span>
+          </h3>
+          <p className="page-subtitle" style={{ marginBottom: 14 }}>
+            Bonjour {pending.nom_complet}, choisissez un nouveau mot de passe (12 caractères minimum).
+          </p>
+          <form onSubmit={handleChangerMdp} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <input
+              type="password"
+              className="input"
+              placeholder="Nouveau mot de passe"
+              value={nouveauMdp}
+              onChange={(e) => setNouveauMdp(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+            <input
+              type="password"
+              className="input"
+              placeholder="Confirmer"
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+            {error && <div className="alert-box alert-error">{error}</div>}
+            <button type="submit" className="btn" style={{ justifyContent: 'center' }} disabled={loading}>
+              Valider
+            </button>
           </form>
         </div>
       </div>
@@ -211,7 +244,10 @@ export function LoginView({
           }}
         >
           <div>
-            <h1 style={{ margin: 0, fontSize: 20 }}>{headerTitle}</h1>
+            <h1 className="icon-inline" style={{ margin: 0, fontSize: 20 }}>
+              <HeaderIcon size={20} style={{ color: 'var(--accent)' }} />
+              <span>{headerTitle}</span>
+            </h1>
             <p className="page-subtitle">{headerSubtitle}</p>
           </div>
           <PWAInstallButton />
@@ -224,17 +260,21 @@ export function LoginView({
             <div className="form-field">
               <label>Sélection du Rôle / Profil Bureau</label>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-                {BUREAU_ROLE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value || 'auto'}
-                    type="button"
-                    className={`btn ${selectedAdminRole === opt.value ? 'btn-primary' : 'btn-muted'}`}
-                    style={{ fontSize: 12, padding: '6px 10px', justifyContent: 'center' }}
-                    onClick={() => setSelectedAdminRole(opt.value)}
-                  >
-                    {opt.icon} {opt.label}
-                  </button>
-                ))}
+                {BUREAU_ROLE_OPTIONS.map((opt) => {
+                  const OptIcon = opt.icon;
+                  return (
+                    <button
+                      key={opt.value || 'auto'}
+                      type="button"
+                      className={`btn ${selectedAdminRole === opt.value ? 'btn-primary' : 'btn-muted'}`}
+                      style={{ fontSize: 12, padding: '6px 10px', justifyContent: 'center' }}
+                      onClick={() => setSelectedAdminRole(opt.value)}
+                    >
+                      <OptIcon size={14} />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

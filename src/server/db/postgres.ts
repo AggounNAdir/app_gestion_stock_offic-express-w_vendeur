@@ -258,7 +258,11 @@ CREATE TABLE IF NOT EXISTS factures (
   total_ttc DOUBLE PRECISION NOT NULL,
   statut TEXT NOT NULL,
   date_echeance TEXT,
-  observations TEXT
+  observations TEXT,
+  type_facture TEXT DEFAULT 'FACTURE',
+  facture_origine_id INTEGER,
+  facture_origine_numero TEXT,
+  motif_avoir TEXT
 );
 
 CREATE TABLE IF NOT EXISTS devis (
@@ -566,8 +570,19 @@ ALTER TABLE dechargements_camion ADD COLUMN IF NOT EXISTS depot_id INTEGER;
 ALTER TABLE dechargements_camion ADD COLUMN IF NOT EXISTS depot_nom TEXT;
 ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS depot_id INTEGER;
 ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS total_ht DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS tva_total DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS caisse_id INTEGER;
+ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS caisse_nom TEXT;
+ALTER TABLE retours_vente ADD COLUMN IF NOT EXISTS rembourse_caisse BOOLEAN DEFAULT FALSE;
 ALTER TABLE retours_achat ADD COLUMN IF NOT EXISTS depot_id INTEGER;
 ALTER TABLE retours_achat ADD COLUMN IF NOT EXISTS depot_nom TEXT;
+ALTER TABLE retours_achat ADD COLUMN IF NOT EXISTS total_ht DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE retours_achat ADD COLUMN IF NOT EXISTS tva_total DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS type_facture TEXT DEFAULT 'FACTURE';
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS facture_origine_id INTEGER;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS facture_origine_numero TEXT;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS motif_avoir TEXT;
 ALTER TABLE retours_vendeur ADD COLUMN IF NOT EXISTS depot_id INTEGER;
 ALTER TABLE retours_vendeur ADD COLUMN IF NOT EXISTS depot_nom TEXT;
 ALTER TABLE mouvements_stock ADD COLUMN IF NOT EXISTS depot_id INTEGER;
@@ -860,12 +875,15 @@ function buildTableData(): Record<
       columns: [
         'id', 'numero', 'date_facture', 'bon_vente_id', 'client_id',
         'total_ht', 'tva', 'total_ttc', 'statut', 'date_echeance',
-        'observations',
+        'observations', 'type_facture', 'facture_origine_id',
+        'facture_origine_numero', 'motif_avoir',
       ],
       rows: store.factures.map((f) => [
         f.id, f.numero, f.date_facture, f.bon_vente_id, f.client_id,
         f.total_ht, f.tva, f.total_ttc, f.statut, f.date_echeance ?? null,
-        f.observations ?? null,
+        f.observations ?? null, f.type_facture ?? 'FACTURE',
+        f.facture_origine_id ?? null, f.facture_origine_numero ?? null,
+        f.motif_avoir ?? null,
       ]),
     },
     devis: {
@@ -997,12 +1015,15 @@ function buildTableData(): Record<
     },
     retours_vente: {
       columns: [
-        'id', 'numero', 'date_retour', 'bon_vente_id', 'client_id', 'total',
+        'id', 'numero', 'date_retour', 'bon_vente_id', 'client_id',
+        'total_ht', 'tva_total', 'total', 'caisse_id', 'caisse_nom', 'rembourse_caisse',
         'motif', 'observations', 'statut', 'depot_id', 'depot_nom', 'lignes',
       ],
       rows: store.retours_vente.map((r) => [
         r.id, r.numero, r.date_retour, r.bon_vente_id ?? null, r.client_id,
-        r.total, r.motif ?? null, r.observations ?? null, r.statut,
+        r.total_ht ?? r.total, r.tva_total ?? 0, r.total,
+        r.caisse_id ?? null, r.caisse_nom ?? null, Boolean(r.rembourse_caisse),
+        r.motif ?? null, r.observations ?? null, r.statut,
         r.depot_id ?? null, r.depot_nom ?? null,
         JSON.stringify(r.lignes || []),
       ]),
@@ -1010,12 +1031,14 @@ function buildTableData(): Record<
     retours_achat: {
       columns: [
         'id', 'numero', 'date_retour', 'bon_achat_id', 'fournisseur_id',
-        'total', 'motif', 'observations', 'statut', 'depot_id', 'depot_nom', 'lignes',
+        'total_ht', 'tva_total', 'total', 'motif', 'observations', 'statut',
+        'depot_id', 'depot_nom', 'lignes',
       ],
       rows: store.retours_achat.map((r) => [
         r.id, r.numero, r.date_retour, r.bon_achat_id ?? null,
-        r.fournisseur_id, r.total, r.motif ?? null, r.observations ?? null,
-        r.statut, r.depot_id ?? null, r.depot_nom ?? null, JSON.stringify(r.lignes || []),
+        r.fournisseur_id, r.total_ht ?? r.total, r.tva_total ?? 0, r.total,
+        r.motif ?? null, r.observations ?? null, r.statut,
+        r.depot_id ?? null, r.depot_nom ?? null, JSON.stringify(r.lignes || []),
       ]),
     },
     retours_vendeur: {

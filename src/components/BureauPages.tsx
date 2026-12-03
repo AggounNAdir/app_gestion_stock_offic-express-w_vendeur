@@ -1,4 +1,27 @@
 import React, { useEffect, useState } from 'react';
+import {
+  Archive,
+  Building2,
+  CalendarClock,
+  DollarSign,
+  Download,
+  Factory,
+  FileCode2,
+  FileSpreadsheet,
+  Globe,
+  Home,
+  Inbox,
+  MapPin,
+  Package,
+  Printer,
+  Receipt,
+  RefreshCw,
+  ShoppingCart,
+  Tag,
+  Target,
+  Upload,
+  Users,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 import type { ThemeKey } from '../api.ts';
 import { RetoursPage, RetoursVendeursPage } from './RetoursPages.tsx';
@@ -269,6 +292,12 @@ export function BureauPageContent({
     tva: '19',
     date_echeance: '',
     observations: '',
+  });
+  const [avoirFacture, setAvoirFacture] = useState<any>(null);
+  const [avoirForm, setAvoirForm] = useState({
+    date_facture: new Date().toISOString().slice(0, 10),
+    motif: 'Erreur de facturation / Retour total',
+    annuler_bon: false,
   });
 
   // Prospects & Suivi portail filters
@@ -1135,23 +1164,29 @@ export function BureauPageContent({
         <>
           <div className="page-header">
             <div>
-              <h2 className="page-title">🏠 Tableau de Bord</h2>
+              <h2 className="page-title">
+                <Home size={20} strokeWidth={1.9} /> Tableau de Bord
+              </h2>
               <p className="page-subtitle">Vue d'ensemble de votre activité</p>
             </div>
             <button className="btn" onClick={() => loadPage()}>
-              🔄 Actualiser
+              <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
             </button>
           </div>
 
           <div className="kpi-grid">
             <div className="card">
-              <div className="kpi-label">📦 Produits</div>
+              <div className="kpi-label">
+                <Package size={14} strokeWidth={1.8} /> Produits
+              </div>
               <div className="kpi-value" style={{ color: 'var(--accent)' }}>
                 {data.kpis.nb_produits}
               </div>
             </div>
             <div className="card">
-              <div className="kpi-label">👥 Clients</div>
+              <div className="kpi-label">
+                <Users size={14} strokeWidth={1.8} /> Clients
+              </div>
               <div className="kpi-value" style={{ color: 'var(--green)' }}>
                 {data.kpis.nb_clients}
               </div>
@@ -1273,14 +1308,14 @@ export function BureauPageContent({
         <>
           <div className="page-header">
             <h2 className="page-title">
-              📦 Gestion des Produits {showArchived ? '(Archivés)' : ''}
+              <Package size={20} strokeWidth={1.9} /> Gestion des Produits {showArchived ? '(Archivés)' : ''}
             </h2>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 className="btn btn-muted"
                 onClick={() => exportProduitsCsv(produitsAffiches)}
               >
-                📄 Export CSV
+                <FileSpreadsheet size={15} strokeWidth={1.8} /> Export CSV
               </button>
               <button
                 className="btn btn-muted"
@@ -1298,13 +1333,13 @@ export function BureauPageContent({
                   );
                 }}
               >
-                🌐 Export HTML
+                <FileCode2 size={15} strokeWidth={1.8} /> Export HTML
               </button>
               <button
                 className="btn btn-muted"
                 onClick={() => window.print()}
               >
-                🖨 Imprimer
+                <Printer size={15} strokeWidth={1.8} /> Imprimer
               </button>
               <button
                 className={`btn ${showArchived ? 'btn-orange' : 'btn-muted'}`}
@@ -1314,14 +1349,14 @@ export function BureauPageContent({
                   loadPage(next);
                 }}
               >
-                📁 {showArchived ? 'Voir Actifs' : 'Voir Archivés'}
+                <Archive size={15} strokeWidth={1.8} /> {showArchived ? 'Voir Actifs' : 'Voir Archivés'}
               </button>
               {userRole !== 'lecture_seule' && (
                 <button
                   className="btn"
                   onClick={() => setShowImportProdModal(true)}
                 >
-                  📥 Importer Excel/CSV
+                  <Upload size={15} strokeWidth={1.8} /> Importer Excel/CSV
                 </button>
               )}
               <button className="btn btn-green" onClick={openNewProduit}>
@@ -1546,7 +1581,7 @@ export function BureauPageContent({
         <>
           <div className="page-header">
             <h2 className="page-title">
-              💲 Grille des Prix, Paliers &amp; Prix Spéciaux
+              <DollarSign size={20} strokeWidth={1.9} /> Grille des Prix, Paliers &amp; Prix Spéciaux
             </h2>
           </div>
 
@@ -1756,7 +1791,15 @@ export function BureauPageContent({
           <>
             <div className="page-header">
               <h2 className="page-title">
-                {pageKey === 'clients' ? '👥 Clients' : '🏭 Fournisseurs'}
+                {pageKey === 'clients' ? (
+                  <>
+                    <Users size={20} strokeWidth={1.9} /> Clients
+                  </>
+                ) : (
+                  <>
+                    <Factory size={20} strokeWidth={1.9} /> Fournisseurs
+                  </>
+                )}
               </h2>
               <button
                 className="btn btn-green"
@@ -2104,7 +2147,9 @@ export function BureauPageContent({
         return (
           <>
             <div className="page-header">
-              <h2 className="page-title">🏷️ Bons de Vente &amp; Comptoir</h2>
+              <h2 className="page-title">
+                <Tag size={20} strokeWidth={1.9} /> Bons de Vente &amp; Comptoir
+              </h2>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   className="btn btn-muted"
@@ -2467,8 +2512,10 @@ export function BureauPageContent({
       {pageKey === 'bons_achat' && Array.isArray(data) && (
         <>
           <div className="page-header">
-            <h2 className="page-title">🛒 Bons d'Achat</h2>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <h2 className="page-title">
+              <ShoppingCart size={20} strokeWidth={1.9} /> Bons d'Achat
+            </h2>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 className="btn btn-muted"
                 onClick={() => {
@@ -2487,10 +2534,10 @@ export function BureauPageContent({
                   downloadTextFile([header, ...lines].join('\n'), `bons_achat_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
                 }}
               >
-                📊 Export CSV
+                <Download size={15} strokeWidth={1.8} /> Export CSV
               </button>
               <button className="btn btn-muted" onClick={() => window.print()}>
-                🖨 Imprimer
+                <Printer size={15} strokeWidth={1.8} /> Imprimer
               </button>
               <button className="btn btn-green" onClick={openNewAchat}>
                 + Nouveau Bon d'Achat
@@ -2627,9 +2674,11 @@ export function BureauPageContent({
       {pageKey === 'factures' && Array.isArray(data) && (
         <>
           <div className="page-header">
-            <h2 className="page-title">🧾 Factures &amp; Échéancier</h2>
+            <h2 className="page-title">
+              <Receipt size={20} strokeWidth={1.9} /> Factures &amp; Échéancier
+            </h2>
             {facturesTab === 'liste' && (
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   className="btn btn-muted"
                   onClick={() => {
@@ -2640,10 +2689,10 @@ export function BureauPageContent({
                     downloadTextFile([header, ...lines].join('\n'), `factures_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
                   }}
                 >
-                  📊 Export CSV
+                  <Download size={15} strokeWidth={1.8} /> Export CSV
                 </button>
                 <button className="btn btn-muted" onClick={() => window.print()}>
-                  🖨 Imprimer
+                  <Printer size={15} strokeWidth={1.8} /> Imprimer
                 </button>
                 <button
                   className="btn btn-green"
@@ -2673,14 +2722,14 @@ export function BureauPageContent({
               className={`tab-btn ${facturesTab === 'liste' ? 'active' : ''}`}
               onClick={() => setFacturesTab('liste')}
             >
-              🧾 Factures ({data.length})
+              <Receipt size={15} strokeWidth={1.8} /> Factures ({data.length})
             </button>
             <button
               type="button"
               className={`tab-btn ${facturesTab === 'echeancier' ? 'active' : ''}`}
               onClick={() => setFacturesTab('echeancier')}
             >
-              📅 Échéancier &amp; Relances
+              <CalendarClock size={15} strokeWidth={1.8} /> Échéancier &amp; Relances
             </button>
           </div>
 
@@ -2703,79 +2752,123 @@ export function BureauPageContent({
                 </tr>
               </thead>
               <tbody>
-                {data.map((f: any) => (
-                  <tr key={f.id}>
-                    <td style={{ fontWeight: 600 }}>{f.numero}</td>
-                    <td>{f.date_facture}</td>
-                    <td>{f.client_nom}</td>
-                    <td>{f.bon_numero}</td>
-                    <td>{fmtDA(f.total_ht)}</td>
-                    <td>{f.tva}%</td>
-                    <td style={{ fontWeight: 700 }}>{fmtDA(f.total_ttc)}</td>
-                    <td>
-                      <span className="badge badge-blue">{f.statut}</span>
-                    </td>
-                    <td style={{ display: 'flex', gap: 5, flexWrap: 'nowrap' }}>
-                      <button
-                        className="btn btn-muted"
-                        style={{ padding: '4px 7px', fontSize: 11 }}
-                        onClick={() => setDetailFacture(f)}
-                      >
-                        👁 Détail
-                      </button>
-                      <button
-                        className="btn"
-                        style={{ padding: '4px 7px', fontSize: 11 }}
-                        onClick={() => {
-                          setEditFacture(f);
-                          setEditFacForm({
-                            date_facture: f.date_facture || '',
-                            date_echeance: f.date_echeance || '',
-                            tva: String(f.tva ?? 19),
-                            statut: f.statut || 'Émise',
-                            observations: f.observations || '',
-                          });
-                        }}
-                      >
-                        ✏
-                      </button>
-                      {confirmKey === `fac-${f.id}` ? (
-                        <>
+                {data.map((f: any) => {
+                  const estAvoir = f.type_facture === 'AVOIR';
+                  const estAnnuleeParAvoir = f.statut === 'Annulée par avoir';
+                  const estBrouillon = f.statut === 'Brouillon';
+                  const badgeCls =
+                    f.statut === 'Payée'
+                      ? 'badge-green'
+                      : estAnnuleeParAvoir || f.statut === 'Annulée'
+                      ? 'badge-red'
+                      : f.statut === 'Partielle'
+                      ? 'badge-orange'
+                      : 'badge-blue';
+                  return (
+                    <tr key={f.id}>
+                      <td style={{ fontWeight: 600 }}>
+                        {f.numero}
+                        {estAvoir && (
+                          <div style={{ fontSize: 10, color: 'var(--red)' }}>
+                            AVOIR sur {f.facture_origine_numero || `#${f.facture_origine_id}`}
+                          </div>
+                        )}
+                      </td>
+                      <td>{f.date_facture}</td>
+                      <td>{f.client_nom}</td>
+                      <td>{f.bon_numero}</td>
+                      <td>{fmtDA(f.total_ht)}</td>
+                      <td>{f.tva}%</td>
+                      <td style={{ fontWeight: 700, color: estAvoir ? 'var(--red)' : undefined }}>
+                        {fmtDA(f.total_ttc)}
+                      </td>
+                      <td>
+                        <span className={`badge ${badgeCls}`}>{f.statut}</span>
+                      </td>
+                      <td style={{ display: 'flex', gap: 5, flexWrap: 'nowrap' }}>
+                        <button
+                          className="btn btn-muted"
+                          style={{ padding: '4px 7px', fontSize: 11 }}
+                          onClick={() => setDetailFacture(f)}
+                        >
+                          👁 Détail
+                        </button>
+                        {!estAvoir && !estAnnuleeParAvoir && (
+                          <button
+                            className="btn"
+                            style={{ padding: '4px 7px', fontSize: 11 }}
+                            title={estBrouillon ? 'Modifier' : 'Suivi règlement / échéance'}
+                            onClick={() => {
+                              setEditFacture(f);
+                              setEditFacForm({
+                                date_facture: f.date_facture || '',
+                                date_echeance: f.date_echeance || '',
+                                tva: String(f.tva ?? 19),
+                                statut: f.statut || 'Émise',
+                                observations: f.observations || '',
+                              });
+                            }}
+                          >
+                            ✏
+                          </button>
+                        )}
+                        {!estAvoir && !estAnnuleeParAvoir && !estBrouillon && (
                           <button
                             className="btn btn-red"
                             style={{ padding: '4px 7px', fontSize: 11 }}
-                            onClick={async () => {
-                              await apiFetch(`/api/bureau/factures/${f.id}`, {
-                                method: 'DELETE',
-                                token,
+                            title="Émettre une facture d'avoir"
+                            onClick={() => {
+                              setAvoirFacture(f);
+                              setAvoirForm({
+                                date_facture: new Date().toISOString().slice(0, 10),
+                                motif: 'Erreur de facturation / Retour total',
+                                annuler_bon: false,
                               });
-                              setConfirmKey(null);
-                              setMessage(`Facture ${f.numero} supprimée.`);
-                              loadPage();
                             }}
                           >
-                            Confirmer
+                            ↩ Avoir
                           </button>
-                          <button
-                            className="btn btn-muted"
-                            style={{ padding: '4px 7px', fontSize: 11 }}
-                            onClick={() => setConfirmKey(null)}
-                          >
-                            Non
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          className="btn btn-red"
-                          style={{ padding: '4px 7px', fontSize: 11 }}
-                          onClick={() => setConfirmKey(`fac-${f.id}`)}
-                        >
-                          🗑
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        )}
+                        {estBrouillon && (
+                          confirmKey === `fac-${f.id}` ? (
+                            <>
+                              <button
+                                className="btn btn-red"
+                                style={{ padding: '4px 7px', fontSize: 11 }}
+                                onClick={async () => {
+                                  await apiFetch(`/api/bureau/factures/${f.id}`, {
+                                    method: 'DELETE',
+                                    token,
+                                  });
+                                  setConfirmKey(null);
+                                  setMessage(`Brouillon ${f.numero} supprimé.`);
+                                  loadPage();
+                                }}
+                              >
+                                Confirmer
+                              </button>
+                              <button
+                                className="btn btn-muted"
+                                style={{ padding: '4px 7px', fontSize: 11 }}
+                                onClick={() => setConfirmKey(null)}
+                              >
+                                Non
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              className="btn btn-red"
+                              style={{ padding: '4px 7px', fontSize: 11 }}
+                              onClick={() => setConfirmKey(`fac-${f.id}`)}
+                            >
+                              🗑
+                            </button>
+                          )
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -2787,7 +2880,9 @@ export function BureauPageContent({
       {pageKey === 'cmd_portail' && Array.isArray(data) && (
         <>
           <div className="page-header">
-            <h2 className="page-title">📩 Commandes Portail Client</h2>
+            <h2 className="page-title">
+              <Inbox size={20} strokeWidth={1.9} /> Commandes Portail Client
+            </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               {depotsList.length > 0 && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
@@ -2964,7 +3059,9 @@ export function BureauPageContent({
       {pageKey === 'prospects_vendeurs' && Array.isArray(data) && (
         <>
           <div className="page-header">
-            <h2 className="page-title">🎯 Prospects Vendeurs Terrain</h2>
+            <h2 className="page-title">
+              <Target size={20} strokeWidth={1.9} /> Prospects Vendeurs Terrain
+            </h2>
           </div>
           <div className="toolbar">
             <input
@@ -3108,7 +3205,9 @@ export function BureauPageContent({
       {pageKey === 'portail_suivi' && data?.pointages && (
         <>
           <div className="page-header">
-            <h2 className="page-title">🌐 Suivi Portail &amp; Tournées Terrain</h2>
+            <h2 className="page-title">
+              <Globe size={20} strokeWidth={1.9} /> Suivi Portail &amp; Tournées Terrain
+            </h2>
           </div>
 
           <div className="tabs">
@@ -3116,13 +3215,13 @@ export function BureauPageContent({
               className={`tab-btn ${suiviTab === 'commandes' ? 'active' : ''}`}
               onClick={() => setSuiviTab('commandes')}
             >
-              🛒 Commandes Prospects ({(data.commandes || []).length})
+              <ShoppingCart size={15} strokeWidth={1.8} /> Commandes Prospects ({(data.commandes || []).length})
             </button>
             <button
               className={`tab-btn ${suiviTab === 'tournee' ? 'active' : ''}`}
               onClick={() => setSuiviTab('tournee')}
             >
-              📍 Tournée Terrain GPS ({(data.pointages || []).length})
+              <MapPin size={15} strokeWidth={1.8} /> Tournée Terrain GPS ({(data.pointages || []).length})
             </button>
           </div>
 
@@ -3285,7 +3384,9 @@ export function BureauPageContent({
           <>
             <div className="page-header">
               <div>
-                <h2 className="page-title">🏢 Profils Entreprise</h2>
+                <h2 className="page-title">
+                  <Building2 size={20} strokeWidth={1.9} /> Profils Entreprise
+                </h2>
                 <p className="page-subtitle">
                   Paramètres société, coordonnées fiscales (NIF / NIS / NRC / AI), banque, logo et profil actif des documents.
                 </p>
@@ -3295,7 +3396,7 @@ export function BureauPageContent({
                   + Nouveau Profil
                 </button>
                 <button className="btn btn-muted" onClick={() => window.print()}>
-                  🖨 Imprimer Fiche
+                  <Printer size={15} strokeWidth={1.8} /> Imprimer Fiche
                 </button>
               </div>
             </div>
@@ -6398,7 +6499,10 @@ export function BureauPageContent({
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ marginTop: 0 }}>🧾 Facture {detailFacture.numero}</h3>
+              <h3 style={{ marginTop: 0 }}>
+                {detailFacture.type_facture === 'AVOIR' ? '↩ Facture d\'Avoir' : '🧾 Facture'}{' '}
+                {detailFacture.numero}
+              </h3>
               <button className="btn btn-muted" onClick={() => window.print()}>
                 🖨 Imprimer
               </button>
@@ -6407,9 +6511,19 @@ export function BureauPageContent({
               <div>Client : <strong>{detailFacture.client_nom}</strong></div>
               <div>Date Facture : {detailFacture.date_facture} | Échéance : {detailFacture.date_echeance || 'Comptant'}</div>
               <div>Bon de Vente associé : <strong>{detailFacture.bon_numero}</strong></div>
+              {detailFacture.type_facture === 'AVOIR' && (
+                <div style={{ color: 'var(--red)' }}>
+                  Annule la facture : <strong>{detailFacture.facture_origine_numero}</strong> — Motif : {detailFacture.motif_avoir || '—'}
+                </div>
+              )}
               <div>Total HT : <strong>{fmtDA(detailFacture.total_ht)}</strong></div>
               <div>TVA ({detailFacture.tva}%) : <strong>{fmtDA(detailFacture.total_ttc - detailFacture.total_ht)}</strong></div>
-              <div style={{ fontSize: 16 }}>Total TTC : <strong style={{ color: 'var(--green)' }}>{fmtDA(detailFacture.total_ttc)}</strong></div>
+              <div style={{ fontSize: 16 }}>
+                Total TTC :{' '}
+                <strong style={{ color: detailFacture.type_facture === 'AVOIR' ? 'var(--red)' : 'var(--green)' }}>
+                  {fmtDA(detailFacture.total_ttc)}
+                </strong>
+              </div>
               <div>Observations : {detailFacture.observations || '—'}</div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
@@ -6422,21 +6536,35 @@ export function BureauPageContent({
       {editFacture && (
         <div className="modal-backdrop">
           <div className="modal-panel" style={{ maxWidth: 460 }}>
-            <h3 style={{ marginTop: 0 }}>✏ Modifier Facture — {editFacture.numero}</h3>
+            <h3 style={{ marginTop: 0 }}>✏ Suivi Facture — {editFacture.numero}</h3>
+            {editFacture.statut !== 'Brouillon' && (
+              <div className="alert-box" style={{ marginBottom: 12, fontSize: 12 }}>
+                Facture validée immuable : date, TVA et montants sont verrouillés. Pour annuler cette facture, utilisez le bouton <strong>↩ Avoir</strong>.
+              </div>
+            )}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await apiFetch(`/api/bureau/factures/${editFacture.id}`, {
-                  method: 'PUT',
-                  token,
-                  body: JSON.stringify({
-                    ...editFacForm,
-                    tva: Number(editFacForm.tva || 19),
-                  }),
-                });
-                setEditFacture(null);
-                setMessage('Facture mise à jour.');
-                loadPage();
+                try {
+                  const payload =
+                    editFacture.statut === 'Brouillon'
+                      ? { ...editFacForm, tva: Number(editFacForm.tva || 19) }
+                      : {
+                          date_echeance: editFacForm.date_echeance || null,
+                          statut: editFacForm.statut,
+                          observations: editFacForm.observations || null,
+                        };
+                  await apiFetch(`/api/bureau/factures/${editFacture.id}`, {
+                    method: 'PUT',
+                    token,
+                    body: JSON.stringify(payload),
+                  });
+                  setEditFacture(null);
+                  setMessage('Facture mise à jour.');
+                  loadPage();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Erreur modification facture');
+                }
               }}
               className="form-grid"
             >
@@ -6445,6 +6573,7 @@ export function BureauPageContent({
                 <input
                   type="date"
                   className="input"
+                  disabled={editFacture.statut !== 'Brouillon'}
                   value={editFacForm.date_facture}
                   onChange={(e) => setEditFacForm({ ...editFacForm, date_facture: e.target.value })}
                 />
@@ -6463,21 +6592,21 @@ export function BureauPageContent({
                 <input
                   type="number"
                   className="input"
+                  disabled={editFacture.statut !== 'Brouillon'}
                   value={editFacForm.tva}
                   onChange={(e) => setEditFacForm({ ...editFacForm, tva: e.target.value })}
                 />
               </div>
               <div className="form-field">
-                <label>Statut</label>
+                <label>Statut de règlement</label>
                 <select
                   className="select"
                   value={editFacForm.statut}
                   onChange={(e) => setEditFacForm({ ...editFacForm, statut: e.target.value })}
                 >
                   <option value="Émise">Émise</option>
-                  <option value="Payée">Payée</option>
                   <option value="Partielle">Partielle</option>
-                  <option value="Annulée">Annulée</option>
+                  <option value="Payée">Payée</option>
                 </select>
               </div>
               <div className="form-field" style={{ gridColumn: '1 / -1' }}>
@@ -6494,6 +6623,71 @@ export function BureauPageContent({
                 </button>
                 <button type="submit" className="btn btn-green">
                   Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {avoirFacture && (
+        <div className="modal-backdrop">
+          <div className="modal-panel" style={{ maxWidth: 460 }}>
+            <h3 style={{ marginTop: 0 }}>↩ Émettre une Facture d&apos;Avoir</h3>
+            <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0 }}>
+              Facture d&apos;origine : <strong>{avoirFacture.numero}</strong> — {avoirFacture.client_nom} ({fmtDA(avoirFacture.total_ttc)})
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const res = await apiFetch<any>(`/api/bureau/factures/${avoirFacture.id}/avoir`, {
+                    method: 'POST',
+                    token,
+                    body: JSON.stringify(avoirForm),
+                  });
+                  setAvoirFacture(null);
+                  setMessage(`Avoir ${res.avoir?.numero} émis (facture ${avoirFacture.numero} annulée par avoir).`);
+                  loadPage();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Erreur création avoir');
+                }
+              }}
+              className="form-grid"
+            >
+              <div className="form-field">
+                <label>Date de l&apos;avoir</label>
+                <input
+                  type="date"
+                  className="input"
+                  required
+                  value={avoirForm.date_facture}
+                  onChange={(e) => setAvoirForm({ ...avoirForm, date_facture: e.target.value })}
+                />
+              </div>
+              <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+                <label>Motif de l&apos;avoir</label>
+                <input
+                  className="input"
+                  required
+                  value={avoirForm.motif}
+                  onChange={(e) => setAvoirForm({ ...avoirForm, motif: e.target.value })}
+                />
+              </div>
+              <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={avoirForm.annuler_bon}
+                  onChange={(e) => setAvoirForm({ ...avoirForm, annuler_bon: e.target.checked })}
+                />
+                Annuler également le bon de vente associé (réintégrer le stock et ajuster solde/caisse)
+              </label>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-muted" onClick={() => setAvoirFacture(null)}>
+                  Annuler
+                </button>
+                <button type="submit" className="btn btn-red">
+                  Confirmer l&apos;Avoir
                 </button>
               </div>
             </form>

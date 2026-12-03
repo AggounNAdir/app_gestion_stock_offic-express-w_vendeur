@@ -1,5 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  CheckCircle2,
+  Landmark,
+  LayoutGrid,
+  List,
+  Lock,
+  LockOpen,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Package,
+  Printer,
+  Receipt,
+  RefreshCw,
+  ShoppingCart,
+  SlidersHorizontal,
+  Tag,
+  Trash2,
+  Warehouse,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 export interface Ticket80Props {
@@ -220,7 +240,7 @@ export function Ticket80mmModal({ bon, profil, onClose }: Ticket80Props) {
             style={{ flex: 1, justifyContent: 'center' }}
             onClick={() => window.print()}
           >
-            🖨 Imprimer Ticket 80 mm
+            <Printer size={14} strokeWidth={1.8} /> Imprimer Ticket 80 mm
           </button>
           <button type="button" className="btn btn-muted" onClick={onClose}>
             Fermer
@@ -1214,7 +1234,7 @@ export function PosCaissePage({
               className="page-title"
               style={{ fontSize: isFullWindow ? 17 : 20, margin: 0 }}
             >
-              🖥️ Vente au Comptoir (Caisse POS Plein Écran)
+              <Monitor size={20} strokeWidth={1.9} /> Vente au Comptoir (Caisse POS Plein Écran)
             </h2>
             <p className="page-subtitle" style={{ marginTop: 2 }}>
               <strong>F2</strong> Recherche · <strong>Entrée</strong> Ajouter 1er
@@ -1239,9 +1259,15 @@ export function PosCaissePage({
                 onClick={() => onNavigate('caisses')}
                 title="Gérer les sessions et la trésorerie des caisses"
               >
-                {activeCaisse.session_ouverte
-                  ? `🔓 ${activeCaisse.nom} (Session ouverte)`
-                  : `🔒 ${activeCaisse.nom} (Hors session)`}
+                {activeCaisse.session_ouverte ? (
+                  <span className="icon-inline">
+                    <LockOpen size={12} strokeWidth={1.9} /> {activeCaisse.nom} (Session ouverte)
+                  </span>
+                ) : (
+                  <span className="icon-inline">
+                    <Lock size={12} strokeWidth={1.9} /> {activeCaisse.nom} (Hors session)
+                  </span>
+                )}
               </button>
             );
           })()}
@@ -1253,21 +1279,21 @@ export function PosCaissePage({
             className="btn btn-muted"
             onClick={() => setShowRecentBons((v) => !v)}
           >
-            🧾 Tickets récents ({recentBons.length})
+            <Receipt size={15} strokeWidth={1.8} /> Tickets récents ({recentBons.length})
           </button>
           <button
             type="button"
             className="btn btn-muted"
             onClick={() => onNavigate('bons_vente')}
           >
-            🏷️ Historique Bons
+            <Tag size={15} strokeWidth={1.8} /> Historique Bons
           </button>
           <button
             type="button"
             className="btn btn-muted"
             onClick={loadPosData}
           >
-            🔄 Actualiser
+            <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
           </button>
           <button
             type="button"
@@ -1275,7 +1301,15 @@ export function PosCaissePage({
             onClick={() => setIsFullWindow((v) => !v)}
             title="Basculer entre fenêtre plein écran et vue intégrée avec menu"
           >
-            {isFullWindow ? '🪟 Vue avec menu' : '🗖 Pleine fenêtre'}
+            {isFullWindow ? (
+              <>
+                <Minimize2 size={15} strokeWidth={1.8} /> Vue avec menu
+              </>
+            ) : (
+              <>
+                <Maximize2 size={15} strokeWidth={1.8} /> Pleine fenêtre
+              </>
+            )}
           </button>
           <button
             type="button"
@@ -1424,7 +1458,7 @@ export function PosCaissePage({
                   className={`btn ${showAdvancedFilters ? '' : 'btn-muted'}`}
                   onClick={() => setShowAdvancedFilters((v) => !v)}
                 >
-                  🎛️ Filtres{' '}
+                  <SlidersHorizontal size={14} strokeWidth={1.8} /> Filtres{' '}
                   {activeFilterCount > 0 ? `(${activeFilterCount})` : ''}
                 </button>
 
@@ -1435,7 +1469,7 @@ export function PosCaissePage({
                     onClick={() => setScanUnitMode('piece')}
                     title="Ajout au clic / scan en Pièces (pcs)"
                   >
-                    🧩 Pièce
+                    Pièce
                   </button>
                   <button
                     type="button"
@@ -1443,7 +1477,7 @@ export function PosCaissePage({
                     onClick={() => setScanUnitMode('colis')}
                     title="Ajout au clic / scan en Carton / Colis (si colisage > 1)"
                   >
-                    📦 Carton
+                    <Package size={14} strokeWidth={1.8} /> Carton
                   </button>
                 </div>
 
@@ -1454,7 +1488,7 @@ export function PosCaissePage({
                     onClick={() => setViewMode('cards')}
                     title="Vue cartes détaillées"
                   >
-                    🗂️ Cartes
+                    <LayoutGrid size={14} strokeWidth={1.8} /> Cartes
                   </button>
                   <button
                     type="button"
@@ -1462,7 +1496,7 @@ export function PosCaissePage({
                     onClick={() => setViewMode('table')}
                     title="Vue tableau détaillé"
                   >
-                    📋 Liste
+                    <List size={14} strokeWidth={1.8} /> Liste
                   </button>
                 </div>
 
@@ -2119,8 +2153,8 @@ export function PosCaissePage({
                 marginBottom: 10,
               }}
             >
-              <strong style={{ fontSize: 15 }}>
-                🛒 Ticket en cours ({cart.length} lig. · {totalUnitesCart} pcs)
+              <strong className="icon-inline" style={{ fontSize: 15 }}>
+                <ShoppingCart size={16} strokeWidth={1.9} /> Ticket en cours ({cart.length} lig. · {totalUnitesCart} pcs)
               </strong>
               {cart.length > 0 && (
                 <button
@@ -2129,7 +2163,7 @@ export function PosCaissePage({
                   style={{ padding: '4px 8px', fontSize: 11 }}
                   onClick={resetCart}
                 >
-                  🗑 Vider
+                  <Trash2 size={13} strokeWidth={1.8} /> Vider
                 </button>
               )}
             </div>
@@ -2147,7 +2181,9 @@ export function PosCaissePage({
               >
                 {depots.length > 0 && (
                   <div className="form-field">
-                    <label>🏭 Dépôt</label>
+                    <label className="icon-inline">
+                      <Warehouse size={12} strokeWidth={1.8} /> Dépôt
+                    </label>
                     <select
                       className="select"
                       value={depotId}
@@ -2163,7 +2199,9 @@ export function PosCaissePage({
                 )}
                 {caisses.length > 0 && (
                   <div className="form-field">
-                    <label>💰 Caisse</label>
+                    <label className="icon-inline">
+                      <Landmark size={12} strokeWidth={1.8} /> Caisse
+                    </label>
                     <select
                       className="select"
                       value={caisseId}
@@ -2744,9 +2782,13 @@ export function PosCaissePage({
               disabled={isReadOnly || submitting || cart.length === 0}
               onClick={handleCheckout}
             >
-              {submitting
-                ? 'Validation en cours...'
-                : `✅ Valider & Encaisser (${fmtDA(totalTTC)})`}
+              {submitting ? (
+                'Validation en cours...'
+              ) : (
+                <>
+                  <CheckCircle2 size={16} strokeWidth={1.9} /> Valider &amp; Encaisser ({fmtDA(totalTTC)})
+                </>
+              )}
             </button>
           </div>
         </div>

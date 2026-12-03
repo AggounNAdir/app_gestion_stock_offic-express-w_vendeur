@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Download, FileText } from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 type StatutDevis = 'Brouillon' | 'Envoyé' | 'Accepté' | 'Refusé' | 'Converti';
@@ -628,7 +629,9 @@ export function DevisPage({
     <div>
       <div className="page-header no-print">
         <div>
-          <h2 className="page-title">📝 Devis & Factures Proforma</h2>
+          <h2 className="page-title">
+            <FileText size={20} strokeWidth={1.9} /> Devis &amp; Factures Proforma
+          </h2>
           <p className="page-subtitle">
             Profil d’impression actif :{' '}
             <strong>{profilDoc?.nom || 'Profil par défaut'}</strong>
@@ -652,7 +655,7 @@ export function DevisPage({
               );
             }}
           >
-            📥 Exporter CSV
+            <Download size={15} strokeWidth={1.8} /> Exporter CSV
           </button>
           <button className="btn" onClick={openNewDevis}>
             + Nouveau Devis

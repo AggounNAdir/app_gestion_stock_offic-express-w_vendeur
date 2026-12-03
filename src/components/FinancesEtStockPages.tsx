@@ -1,4 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import {
+  Activity,
+  BarChart3,
+  ClipboardList,
+  CreditCard,
+  Download,
+  FileCode2,
+  FileSpreadsheet,
+  Plus,
+  Printer,
+  X,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 import { SituationPrintModal } from './EnterprisePrintModal.tsx';
 
@@ -191,17 +203,19 @@ export function VersementsPage({ token }: { token: string }) {
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">💳 Versements Unifiés</h2>
+          <h2 className="page-title">
+            <CreditCard size={20} strokeWidth={1.9} /> Versements Unifiés
+          </h2>
           <p className="page-subtitle">
             Clients, Fournisseurs, Prospects &amp; Versements Recettes Vendeurs
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-muted" onClick={exportCsv}>
-            📄 Export CSV
+            <FileSpreadsheet size={15} strokeWidth={1.8} /> Export CSV
           </button>
           <button className="btn btn-muted" onClick={() => window.print()}>
-            🖨 Imprimer
+            <Printer size={15} strokeWidth={1.8} /> Imprimer
           </button>
         </div>
       </div>
@@ -734,22 +748,24 @@ export function SituationsPage({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">📊 Situations Détaillées des Comptes</h2>
+          <h2 className="page-title">
+            <BarChart3 size={20} strokeWidth={1.9} /> Situations Détaillées des Comptes
+          </h2>
           <p className="page-subtitle">Relevé chronologique, solde de report, filtre dates et exports</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-muted" onClick={exportCsv}>
-            📥 Export CSV
+            <Download size={15} strokeWidth={1.8} /> Export CSV
           </button>
           <button className="btn btn-muted" onClick={exportHtml}>
-            📄 Export HTML
+            <FileCode2 size={15} strokeWidth={1.8} /> Export HTML
           </button>
           <button
             className="btn btn-green"
             disabled={!ledger}
             onClick={() => setShowPrintSituation(true)}
           >
-            🖨 Imprimer Relevé A4 Pro
+            <Printer size={15} strokeWidth={1.8} /> Imprimer Relevé A4 Pro
           </button>
         </div>
       </div>
@@ -1150,13 +1166,15 @@ export function MouvementsStockPage({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">📋 Journal des Mouvements de Stock</h2>
+          <h2 className="page-title">
+            <ClipboardList size={20} strokeWidth={1.9} /> Journal des Mouvements de Stock
+          </h2>
           <p className="page-subtitle">Traçabilité complète, ajustements manuels et contrôle de cohérence</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {mvtProdFilter && (
             <button className="btn btn-muted" onClick={onClearProdFilter}>
-              ✕ Tous les produits
+              <X size={14} strokeWidth={1.8} /> Tous les produits
             </button>
           )}
           <button
@@ -1173,16 +1191,16 @@ export function MouvementsStockPage({
               setShowAjustModal(true);
             }}
           >
-            ➕ Ajustement de stock
+            <Plus size={15} strokeWidth={1.8} /> Ajustement de stock
           </button>
           <button className="btn" onClick={openCoherence}>
-            🩺 Contrôle de cohérence
+            <Activity size={15} strokeWidth={1.8} /> Contrôle de cohérence
           </button>
           <button className="btn btn-muted" onClick={exportCsv}>
-            📄 Export CSV
+            <FileSpreadsheet size={15} strokeWidth={1.8} /> Export CSV
           </button>
           <button className="btn btn-muted" onClick={() => window.print()}>
-            🖨 Imprimer
+            <Printer size={15} strokeWidth={1.8} /> Imprimer
           </button>
         </div>
       </div>

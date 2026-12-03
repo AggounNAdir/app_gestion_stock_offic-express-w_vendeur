@@ -1,4 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import {
+  CreditCard,
+  Package,
+  Plus,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Truck,
+  UserCheck,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 export function VendeursPage({ token }: { token: string }) {
@@ -190,12 +200,14 @@ export function VendeursPage({ token }: { token: string }) {
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">👔 Vendeurs &amp; Fiche Tournée</h2>
+          <h2 className="page-title">
+            <UserCheck size={20} strokeWidth={1.9} /> Vendeurs &amp; Fiche Tournée
+          </h2>
           <p className="page-subtitle">
             Gestion des vendeurs, accès portail, stock camion, déchargements et versements recette.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
             className="btn btn-green"
             onClick={() => {
@@ -204,10 +216,10 @@ export function VendeursPage({ token }: { token: string }) {
               setShowVendeurModal(true);
             }}
           >
-            🆕 Nouveau Vendeur
+            <Plus size={15} strokeWidth={1.8} /> Nouveau Vendeur
           </button>
           <button className="btn btn-muted" onClick={() => window.print()}>
-            🖨 Imprimer la situation
+            <Printer size={15} strokeWidth={1.8} /> Imprimer la situation
           </button>
         </div>
       </div>
@@ -354,28 +366,28 @@ export function VendeursPage({ token }: { token: string }) {
               className={`tab-btn ${ficheTab === 'camion' ? 'active' : ''}`}
               onClick={() => setFicheTab('camion')}
             >
-              🚚 Stock Camion ({fiche.stock_camion.length})
+              <Truck size={15} strokeWidth={1.8} /> Stock Camion ({fiche.stock_camion.length})
             </button>
             <button
               type="button"
               className={`tab-btn ${ficheTab === 'chargements' ? 'active' : ''}`}
               onClick={() => setFicheTab('chargements')}
             >
-              📦 Chargements ({fiche.chargements.length})
+              <Package size={15} strokeWidth={1.8} /> Chargements ({fiche.chargements.length})
             </button>
             <button
               type="button"
               className={`tab-btn ${ficheTab === 'dechargements' ? 'active' : ''}`}
               onClick={() => setFicheTab('dechargements')}
             >
-              ↩️ Déchargements ({fiche.dechargements.length})
+              <RotateCcw size={15} strokeWidth={1.8} /> Déchargements ({fiche.dechargements.length})
             </button>
             <button
               type="button"
               className={`tab-btn ${ficheTab === 'versements' ? 'active' : ''}`}
               onClick={() => setFicheTab('versements')}
             >
-              💳 Versements ({fiche.versements.length})
+              <CreditCard size={15} strokeWidth={1.8} /> Versements ({fiche.versements.length})
             </button>
           </div>
 
@@ -935,13 +947,15 @@ export function ChargementsPage({ token }: { token: string }) {
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">🚚 Bons de Chargement &amp; Déchargements</h2>
+          <h2 className="page-title">
+            <Truck size={20} strokeWidth={1.9} /> Bons de Chargement &amp; Déchargements
+          </h2>
           <p className="page-subtitle">
             Transferts dépôt vers camion vendeur et contrôle des écarts de fin de tournée.
           </p>
         </div>
         <button className="btn btn-muted" onClick={load}>
-          🔄 Actualiser
+          <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
         </button>
       </div>
 

@@ -22,11 +22,13 @@ export const COMPTEUR_MAX = 10 ** LARGEUR_COMPTEUR - 1;
 
 export class NumerotationDepasseeError extends Error {
   readonly code = 'NUMEROTATION_SATUREE' as const;
-  constructor(readonly prefixe: string) {
+  readonly prefixe: string;
+  constructor(prefixe: string) {
     super(
       `Numérotation saturée pour « ${prefixe} » : le compteur maximal (${COMPTEUR_MAX}) est atteint.`
     );
     this.name = 'NumerotationDepasseeError';
+    this.prefixe = prefixe;
   }
   toJSON() {
     return { detail: this.message, code: this.code, prefixe: this.prefixe };

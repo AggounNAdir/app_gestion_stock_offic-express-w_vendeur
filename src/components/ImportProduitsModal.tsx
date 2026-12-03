@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import * as XLSX from 'xlsx';
+import { readSheet } from 'read-excel-file/browser';
+import writeXlsxFile from 'write-excel-file/browser';
 import { apiFetch, fmtDA } from '../api.ts';
 
 interface ParsedImportRow {
@@ -128,12 +129,67 @@ function mapRawRow(rawObj: Record<string, unknown>, rowIndex: number): ParsedImp
 
   for (const [k, v] of Object.entries(rawObj)) {
     const norm = normalizeHeader(k);
-    const target = HEADER_ALIASES[norm];
-    if (target) {
+    if (Object.prototype.hasOwnProperty.call(HEADER_ALIASES, norm)) {
+      const target = HEADER_ALIASES[norm];
       mapped[target] = v === undefined || v === null ? '' : String(v).trim();
     }
   }
   return mapped;
+}
+
+const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_ROWS = 5000;
+
+function parseCsvText(text: string): string[][] {
+  const clean = text.replace(/^\uFEFF/, '');
+  const firstLine = clean.split(/\r?\n/, 1)[0] || '';
+  const delimiter =
+    (firstLine.match(/;/g)?.length || 0) >= (firstLine.match(/,/g)?.length || 0)
+      ? ';'
+      : ',';
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (clean[i + 1] === '\n') i++;
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    if (row.some((c) => c.trim() !== '')) rows.push(row);
+  }
+  return rows;
 }
 
 const TEMPLATE_HEADERS = [
@@ -222,11 +278,24 @@ export function ImportProduitsModal({
       .catch(() => setDepots([]));
   }, [token]);
 
-  const downloadTemplateXlsx = () => {
-    const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...TEMPLATE_SAMPLE]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Produits');
-    XLSX.writeFile(wb, 'modele_import_produits.xlsx');
+  const downloadTemplateXlsx = async () => {
+    try {
+      const sheetData = [
+        TEMPLATE_HEADERS.map((h) => ({ value: h, fontWeight: 'bold' as const })),
+        ...TEMPLATE_SAMPLE.map((row) =>
+          row.map((val) => ({ value: val }))
+        ),
+      ];
+      await writeXlsxFile(sheetData, {
+        sheet: 'Produits',
+      }).toFile('modele_import_produits.xlsx');
+    } catch (err) {
+      setParseErr(
+        err instanceof Error
+          ? `Erreur lors de la génération du modèle Excel : ${err.message}`
+          : 'Erreur lors de la génération du modèle Excel.'
+      );
+    }
   };
 
   const downloadTemplateCsv = () => {
@@ -254,23 +323,54 @@ export function ImportProduitsModal({
       return;
     }
     setFileName(file.name);
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setParseErr('Fichier trop volumineux (maximum 10 Mo autorisé).');
+      return;
+    }
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.xls')) {
+      setParseErr(
+        'Le format binaire .xls n’est plus pris en charge pour des raisons de sécurité. Veuillez enregistrer le fichier en .xlsx ou .csv.'
+      );
+      return;
+    }
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const firstSheet = wb.SheetNames[0];
-      if (!firstSheet) {
-        setParseErr('Le fichier ne contient aucune feuille lisible.');
-        return;
+      let matrix: unknown[][];
+      if (lowerName.endsWith('.csv')) {
+        const text = await file.text();
+        matrix = parseCsvText(text);
+      } else {
+        matrix = await readSheet(file);
       }
-      const sheet = wb.Sheets[firstSheet];
-      const rawJson = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-        defval: '',
-      });
-      if (rawJson.length === 0) {
+
+      if (!matrix || matrix.length < 2) {
         setParseErr('Aucune ligne de données détectée dans ce fichier.');
         return;
       }
-      const mapped = rawJson.map((r, i) => mapRawRow(r, i + 2));
+
+      const headers = matrix[0].map((cell) =>
+        cell === undefined || cell === null ? '' : String(cell).trim()
+      );
+      const dataRows = matrix.slice(1, MAX_IMPORT_ROWS + 1);
+      const mapped = dataRows
+        .filter((r) => r.some((cell) => cell !== undefined && cell !== null && String(cell).trim() !== ''))
+        .map((r, i) => {
+          const obj: Record<string, unknown> = Object.create(null);
+          headers.forEach((h, colIdx) => {
+            if (h) obj[h] = r[colIdx] ?? '';
+          });
+          return mapRawRow(obj, i + 2);
+        });
+
+      if (mapped.length === 0) {
+        setParseErr('Aucune ligne de données valide détectée dans ce fichier.');
+        return;
+      }
+      if (matrix.length - 1 > MAX_IMPORT_ROWS) {
+        setParseErr(
+          `Attention : import limité aux ${MAX_IMPORT_ROWS} premières lignes sur ${matrix.length - 1}.`
+        );
+      }
       setRows(mapped);
     } catch (err) {
       setParseErr(
@@ -384,10 +484,10 @@ export function ImportProduitsModal({
           }}
         >
           <div className="form-field">
-            <label>Fichier Excel (.xlsx, .xls) ou CSV (.csv)</label>
+            <label>Fichier Excel (.xlsx) ou CSV (.csv)</label>
             <input
               type="file"
-              accept=".xlsx,.xls,.csv"
+              accept=".xlsx,.csv"
               className="input"
               onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
             />

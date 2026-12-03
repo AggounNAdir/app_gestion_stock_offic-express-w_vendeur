@@ -1,4 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CalendarClock,
+  ClipboardCheck,
+  FileSpreadsheet,
+  FileText,
+  Link2,
+  RefreshCw,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 export interface EcheancierItem {
@@ -442,17 +450,19 @@ export function EcheancierRelancesPanel({
       {standaloneTitle && (
         <div className="page-header">
           <div>
-            <h2 className="page-title">📅 Échéancier &amp; Relances Clients</h2>
+            <h2 className="page-title">
+              <CalendarClock size={20} strokeWidth={1.9} /> Échéancier &amp; Relances Clients
+            </h2>
             <p className="page-subtitle">
               Suivi des factures et bons de vente non soldés, retards et relances WhatsApp / Email
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn btn-muted" onClick={exportCsv}>
-              📊 Export CSV
+              <FileSpreadsheet size={15} strokeWidth={1.8} /> Export CSV
             </button>
             <button className="btn btn-muted" onClick={load}>
-              🔄 Actualiser
+              <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
             </button>
           </div>
         </div>
@@ -560,10 +570,10 @@ export function EcheancierRelancesPanel({
         {!standaloneTitle && (
           <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
             <button className="btn btn-muted" onClick={exportCsv}>
-              📊 Export CSV
+              <FileSpreadsheet size={15} strokeWidth={1.8} /> Export CSV
             </button>
             <button className="btn btn-muted" onClick={load}>
-              🔄 Actualiser
+              <RefreshCw size={15} strokeWidth={1.8} /> Actualiser
             </button>
           </div>
         )}
@@ -857,7 +867,7 @@ export function EcheancierRelancesPanel({
                       disabled={relanceBusy || !relanceMsg.trim()}
                       onClick={handleCopyWaLink}
                     >
-                      🔗 Copier lien WhatsApp
+                      <Link2 size={14} strokeWidth={1.8} /> Copier lien WhatsApp
                     </button>
                   )}
                   {!isReadOnly && (
@@ -867,7 +877,7 @@ export function EcheancierRelancesPanel({
                       disabled={relanceBusy || !relanceMsg.trim()}
                       onClick={handleAuditOnly}
                     >
-                      📝 Journaliser seule
+                      <FileText size={14} strokeWidth={1.8} /> Journaliser seule
                     </button>
                   )}
                   <button
@@ -876,7 +886,7 @@ export function EcheancierRelancesPanel({
                     disabled={relanceBusy || !relanceMsg.trim()}
                     onClick={handleCopyAndAudit}
                   >
-                    📋 Copier &amp; Enregistrer relance
+                    <ClipboardCheck size={14} strokeWidth={1.8} /> Copier &amp; Enregistrer relance
                   </button>
                 </div>
               </div>
@@ -889,8 +899,8 @@ export function EcheancierRelancesPanel({
       {editEchItem && (
         <div className="modal-backdrop">
           <div className="modal-panel" style={{ maxWidth: 400 }}>
-            <h3 style={{ marginTop: 0 }}>
-              📅 Modifier l&apos;échéance — {editEchItem.numero}
+            <h3 className="icon-inline" style={{ marginTop: 0 }}>
+              <CalendarClock size={17} strokeWidth={1.9} /> Modifier l&apos;échéance — {editEchItem.numero}
             </h3>
             <p style={{ fontSize: 12, color: 'var(--muted)' }}>
               Client : <strong>{editEchItem.client_nom}</strong> · Reste :{' '}

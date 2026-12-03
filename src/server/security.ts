@@ -48,6 +48,8 @@ export interface ClientTokenPayload {
   code: string;
   type: 'client_portal';
   pw: string;
+  jti?: string;
+  exp?: number;
 }
 
 export interface VendeurTokenPayload {
@@ -55,6 +57,8 @@ export interface VendeurTokenPayload {
   code: string;
   type: 'vendeur_portal';
   sv: string;
+  jti?: string;
+  exp?: number;
 }
 
 export interface AdminTokenPayload {
@@ -62,6 +66,49 @@ export interface AdminTokenPayload {
   username: string;
   type: 'admin_user';
   pw: string;
+  jti?: string;
+  exp?: number;
+}
+
+// Liste noire en mémoire des jetons révoqués (déconnexion explicite)
+const revokedTokens = new Map<string, number>();
+
+function tokenDigest(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function purgeRevokedTokens(): void {
+  const now = Date.now();
+  for (const [digest, expMs] of revokedTokens.entries()) {
+    if (expMs <= now) revokedTokens.delete(digest);
+  }
+}
+
+export function revoquerToken(token: string): void {
+  if (!token) return;
+  purgeRevokedTokens();
+  let expMs = Date.now() + ACCESS_TOKEN_EXPIRE_MINUTES * 60 * 1000;
+  try {
+    const decoded = jwt.decode(token) as { exp?: number } | null;
+    if (decoded && typeof decoded.exp === 'number') {
+      expMs = decoded.exp * 1000;
+    }
+  } catch {
+    // fallback expiry window
+  }
+  revokedTokens.set(tokenDigest(token), expMs);
+}
+
+export function estTokenRevoque(token: string): boolean {
+  if (!token) return true;
+  const digest = tokenDigest(token);
+  const expMs = revokedTokens.get(digest);
+  if (expMs === undefined) return false;
+  if (expMs <= Date.now()) {
+    revokedTokens.delete(digest);
+    return false;
+  }
+  return true;
 }
 
 export function createAccessToken(
@@ -75,6 +122,7 @@ export function createAccessToken(
       code: codeClient,
       type: 'client_portal',
       pw: empreinteMdp,
+      jti: crypto.randomUUID(),
     },
     SECRET_KEY,
     { expiresIn: ACCESS_TOKEN_EXPIRE_MINUTES * 60 }
@@ -83,6 +131,7 @@ export function createAccessToken(
 
 export function decodeAccessToken(token: string): ClientTokenPayload | null {
   try {
+    if (estTokenRevoque(token)) return null;
     const payload = jwt.verify(token, SECRET_KEY) as ClientTokenPayload;
     return payload.type === 'client_portal' ? payload : null;
   } catch {
@@ -101,6 +150,7 @@ export function createVendeurToken(
       code: codeVendeur,
       type: 'vendeur_portal',
       sv: sessionSalt,
+      jti: crypto.randomUUID(),
     },
     SECRET_KEY,
     { expiresIn: ACCESS_TOKEN_EXPIRE_MINUTES * 60 }
@@ -109,6 +159,7 @@ export function createVendeurToken(
 
 export function decodeVendeurToken(token: string): VendeurTokenPayload | null {
   try {
+    if (estTokenRevoque(token)) return null;
     const payload = jwt.verify(token, SECRET_KEY) as VendeurTokenPayload;
     return payload.type === 'vendeur_portal' ? payload : null;
   } catch {
@@ -127,6 +178,7 @@ export function createAdminToken(
       username,
       type: 'admin_user',
       pw: empreinteMdp,
+      jti: crypto.randomUUID(),
     },
     SECRET_KEY,
     { expiresIn: ACCESS_TOKEN_EXPIRE_MINUTES * 60 }
@@ -135,6 +187,7 @@ export function createAdminToken(
 
 export function decodeAdminToken(token: string): AdminTokenPayload | null {
   try {
+    if (estTokenRevoque(token)) return null;
     const payload = jwt.verify(token, SECRET_KEY) as AdminTokenPayload;
     return payload.type === 'admin_user' ? payload : null;
   } catch {

@@ -10,6 +10,7 @@ import {
   enregistrerEchec,
   hashPassword,
   MAX_ESSAIS_IP,
+  revoquerToken,
   verifierTentatives,
   verifyPassword,
 } from '../security.ts';
@@ -275,6 +276,27 @@ portalRouter.post(
     });
   }
 );
+
+portalRouter.post('/auth/logout', (req, res) => {
+  const token = getBearer(req);
+  if (token) {
+    const adminPayload = decodeAdminToken(token);
+    revoquerToken(token);
+    if (adminPayload) {
+      const user = store.utilisateurs.find((u) => u.id === Number(adminPayload.sub));
+      if (user) {
+        ajouterAudit({
+          action: 'DECONNEXION',
+          utilisateur: user.nom_complet,
+          cible_type: 'utilisateur',
+          cible_id: user.id,
+          details: 'Déconnexion explicite (jeton révoqué)',
+        });
+      }
+    }
+  }
+  res.json({ ok: true });
+});
 // ── Produits Catalogue ──
 portalRouter.get(
   '/produits',

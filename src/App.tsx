@@ -1,4 +1,40 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  BarChart3,
+  Briefcase,
+  Building2,
+  Calculator,
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Compass,
+  CreditCard,
+  Factory,
+  FileText,
+  History,
+  Home,
+  Inbox,
+  LogOut,
+  MapPin,
+  Menu,
+  Monitor,
+  Package,
+  Receipt,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  ShoppingCart,
+  Tag,
+  TrendingUp,
+  Truck,
+  User,
+  Users,
+  Wallet,
+  Warehouse,
+  X,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { applyTheme, THEMES } from './api.ts';
 import type { ThemeKey } from './api.ts';
 import { detectPortalEntryMode, LoginView } from './components/LoginView.tsx';
@@ -7,107 +43,108 @@ import { BureauPageContent } from './components/BureauPages.tsx';
 import { PortalClientView } from './components/PortalClientView.tsx';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAComponents.tsx';
 
+interface NavItem {
+  icon: LucideIcon;
+  label: string;
+  key: string;
+  roles?: string[];
+}
+
 const NAV_GROUPS: {
   section: string;
-  items: { icon: string; label: string; key: string; roles?: string[] }[];
+  items: NavItem[];
 }[] = [
   {
     section: 'Accueil',
-    items: [{ icon: '🏠', label: 'Tableau de Bord', key: 'dashboard' }],
+    items: [{ icon: Home, label: 'Tableau de Bord', key: 'dashboard' }],
   },
   {
     section: 'Référentiels & Partenaires',
     items: [
-      { icon: '📦', label: 'Produits', key: 'produits', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
-      { icon: '💲', label: 'Grille des Prix', key: 'grille_prix', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
-      { icon: '👥', label: 'Clients', key: 'clients', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
-      { icon: '🏭', label: 'Fournisseurs', key: 'fournisseurs', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
+      { icon: Package, label: 'Produits', key: 'produits', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
+      { icon: Tag, label: 'Grille des Prix', key: 'grille_prix', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
+      { icon: Users, label: 'Clients', key: 'clients', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
+      { icon: Factory, label: 'Fournisseurs', key: 'fournisseurs', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
     ],
   },
   {
     section: 'Stock & Entrepôts',
     items: [
-      { icon: '🏭', label: 'Dépôts & Transferts', key: 'depots', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
-      { icon: '📋', label: 'Mouvements Stock', key: 'mouvements_stock', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: Warehouse, label: 'Dépôts & Transferts', key: 'depots', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: ClipboardList, label: 'Mouvements Stock', key: 'mouvements_stock', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
     ],
   },
   {
     section: 'Achats & Retours',
     items: [
-      { icon: '🛒', label: "Bons d'Achat", key: 'bons_achat', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
-      { icon: '↩️', label: 'Retours Clients / Achats', key: 'retours', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
+      { icon: ShoppingCart, label: "Bons d'Achat", key: 'bons_achat', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: RotateCcw, label: 'Retours Clients / Achats', key: 'retours', roles: ['admin', 'gestionnaire', 'vendeur', 'lecture_seule'] },
     ],
   },
   {
     section: 'Ventes & Portail Client',
     items: [
-      { icon: '🖥️', label: 'Caisse Rapide (POS)', key: 'pos_caisse', roles: ['admin', 'gestionnaire', 'caissier', 'lecture_seule'] },
-      { icon: '📝', label: 'Devis / Proforma', key: 'devis', roles: ['admin', 'gestionnaire', 'vendeur', 'caissier', 'lecture_seule'] },
-      { icon: '🏷️', label: 'Bons de Vente', key: 'bons_vente', roles: ['admin', 'gestionnaire', 'vendeur', 'caissier', 'lecture_seule'] },
-      { icon: '🧾', label: 'Factures', key: 'factures', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
-      { icon: '📩', label: 'Commandes Portail', key: 'cmd_portail', roles: ['admin', 'gestionnaire', 'vendeur', 'caissier', 'lecture_seule'] },
+      { icon: Monitor, label: 'Caisse Rapide (POS)', key: 'pos_caisse', roles: ['admin', 'gestionnaire', 'caissier', 'lecture_seule'] },
+      { icon: FileText, label: 'Devis / Proforma', key: 'devis', roles: ['admin', 'gestionnaire', 'vendeur', 'caissier', 'lecture_seule'] },
+      { icon: Tag, label: 'Bons de Vente', key: 'bons_vente', roles: ['admin', 'gestionnaire', 'vendeur', 'caissier', 'lecture_seule'] },
+      { icon: Receipt, label: 'Factures', key: 'factures', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
+      { icon: Inbox, label: 'Commandes Portail', key: 'cmd_portail', roles: ['admin', 'gestionnaire', 'vendeur', 'caissier', 'lecture_seule'] },
     ],
   },
   {
     section: 'Tournées & Vendeurs',
     items: [
-      { icon: '🧑‍💼', label: 'Vendeurs', key: 'vendeurs', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
-      { icon: '🚚', label: 'Chargements Camion', key: 'chargements', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
-      { icon: '🔄', label: 'Retours Vendeurs', key: 'retours_vendeur', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
-      { icon: '🗺️', label: 'Prospects Vendeurs', key: 'prospects_vendeurs', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
-      { icon: '📍', label: 'Suivi & Pointages', key: 'portail_suivi', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: Briefcase, label: 'Vendeurs', key: 'vendeurs', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: Truck, label: 'Chargements Camion', key: 'chargements', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: RefreshCw, label: 'Retours Vendeurs', key: 'retours_vendeur', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: Compass, label: 'Prospects Vendeurs', key: 'prospects_vendeurs', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: MapPin, label: 'Suivi & Pointages', key: 'portail_suivi', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
     ],
   },
   {
     section: 'Finances & Trésorerie',
     items: [
-      { icon: '💰', label: 'Caisses & Trésorerie', key: 'caisses', roles: ['admin', 'gestionnaire', 'comptable', 'caissier', 'lecture_seule'] },
-      { icon: '💳', label: 'Versements', key: 'versements', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
-      { icon: '📊', label: 'Situations', key: 'situations', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
-      { icon: '📅', label: 'Échéancier & Relances', key: 'echeancier', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
+      { icon: Wallet, label: 'Caisses & Trésorerie', key: 'caisses', roles: ['admin', 'gestionnaire', 'comptable', 'caissier', 'lecture_seule'] },
+      { icon: CreditCard, label: 'Versements', key: 'versements', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
+      { icon: BarChart3, label: 'Situations', key: 'situations', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
+      { icon: CalendarClock, label: 'Échéancier & Relances', key: 'echeancier', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'caissier', 'lecture_seule'] },
     ],
   },
   {
     section: 'Comptabilité & Analyse',
     items: [
-      { icon: '📑', label: 'Comptabilité & Bilan', key: 'comptabilite', roles: ['admin', 'gestionnaire', 'comptable', 'lecture_seule'] },
-      { icon: '📈', label: 'Statistiques', key: 'statistiques', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'lecture_seule'] },
+      { icon: Calculator, label: 'Comptabilité & Bilan', key: 'comptabilite', roles: ['admin', 'gestionnaire', 'comptable', 'lecture_seule'] },
+      { icon: TrendingUp, label: 'Statistiques', key: 'statistiques', roles: ['admin', 'gestionnaire', 'comptable', 'vendeur', 'lecture_seule'] },
     ],
   },
   {
     section: 'Administration',
     items: [
-      { icon: '🏢', label: 'Profils Entreprise', key: 'profils', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
-      { icon: '🔐', label: 'Utilisateurs', key: 'utilisateurs', roles: ['admin'] },
-      { icon: '🗂️', label: "Journal d'audit", key: 'journal_audit', roles: ['admin'] },
+      { icon: Building2, label: 'Profils Entreprise', key: 'profils', roles: ['admin', 'gestionnaire', 'lecture_seule'] },
+      { icon: ShieldCheck, label: 'Utilisateurs', key: 'utilisateurs', roles: ['admin'] },
+      { icon: History, label: "Journal d'audit", key: 'journal_audit', roles: ['admin'] },
     ],
   },
 ];
 
-const CLIENT_SESSION_KEY = 'gs_session_client';
-const BUREAU_SESSION_KEY = 'gs_session_bureau';
 const BUREAU_PAGE_KEY = 'gs_active_page_bureau';
 
-function loadSavedSession(mode: PortalEntryMode): SessionState | null {
+function clearLegacyStoredSessions(): void {
   try {
-    const key = mode === 'bureau' ? BUREAU_SESSION_KEY : CLIENT_SESSION_KEY;
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SessionState;
-    if (!parsed || typeof parsed !== 'object' || !parsed.token) return null;
-    if (mode === 'bureau' && parsed.kind === 'admin') return parsed;
-    if (mode === 'client' && parsed.kind === 'client') return parsed;
-    return null;
+    localStorage.removeItem('gs_session_client');
+    localStorage.removeItem('gs_session_bureau');
+    sessionStorage.removeItem('gs_session_client');
+    sessionStorage.removeItem('gs_session_bureau');
   } catch {
-    return null;
+    // ignore storage errors
   }
 }
 
 export default function App() {
   const [portalMode, setPortalMode] = useState<PortalEntryMode>(() => detectPortalEntryMode());
-  const [session, setSession] = useState<SessionState | null>(() =>
-    loadSavedSession(detectPortalEntryMode())
-  );
+  // Jeton conservé uniquement en mémoire React (jamais dans localStorage / sessionStorage)
+  const [session, setSession] = useState<SessionState | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activePage, setActivePage] = useState(() => {
     try {
       return localStorage.getItem(BUREAU_PAGE_KEY) || 'dashboard';
@@ -124,6 +161,7 @@ export default function App() {
     'Tournées & Vendeurs': true,
     'Finances & Trésorerie': true,
     'Comptabilité & Analyse': true,
+    Administration: true,
   });
   const [themeKey, setThemeKey] = useState<ThemeKey>(() => {
     const saved = localStorage.getItem('gs_theme') as ThemeKey | null;
@@ -131,14 +169,29 @@ export default function App() {
   });
 
   useEffect(() => {
+    clearLegacyStoredSessions();
     const onPopState = () => {
       const nextMode = detectPortalEntryMode();
       setPortalMode(nextMode);
-      setSession(loadSavedSession(nextMode));
+      setSession((prev) => {
+        if (!prev) return null;
+        if (nextMode === 'bureau' && prev.kind === 'admin') return prev;
+        if (nextMode === 'client' && prev.kind === 'client') return prev;
+        return null;
+      });
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     applyTheme(themeKey);
@@ -155,14 +208,18 @@ export default function App() {
     }
   }, [activePage, session]);
 
-  const handleLogin = (nextSession: SessionState) => {
-    setSession(nextSession);
-    try {
-      const key = nextSession.kind === 'admin' ? BUREAU_SESSION_KEY : CLIENT_SESSION_KEY;
-      localStorage.setItem(key, JSON.stringify(nextSession));
-    } catch {
-      // ignore
+  const activeItemLabel = useMemo(() => {
+    for (const g of NAV_GROUPS) {
+      const found = g.items.find((i) => i.key === activePage);
+      if (found) return found.label;
     }
+    return 'Gestion Stock';
+  }, [activePage]);
+
+  const handleLogin = (nextSession: SessionState) => {
+    clearLegacyStoredSessions();
+    setMobileMenuOpen(false);
+    setSession(nextSession);
     if (nextSession.kind === 'admin') {
       const defaultPage = nextSession.role === 'comptable' ? 'comptabilite' : 'dashboard';
       setActivePage(defaultPage);
@@ -172,21 +229,29 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    const activeToken = session?.token;
+    if (activeToken) {
+      fetch('/api/portal/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}` },
+        keepalive: true,
+      }).catch(() => {
+        // ignore network errors on logout
+      });
+    }
+    clearLegacyStoredSessions();
     try {
-      const key = session?.kind === 'admin' || portalMode === 'bureau'
-        ? BUREAU_SESSION_KEY
-        : CLIENT_SESSION_KEY;
-      localStorage.removeItem(key);
       if (portalMode === 'bureau') {
         localStorage.removeItem(BUREAU_PAGE_KEY);
       }
     } catch {
       // ignore
     }
+    setMobileMenuOpen(false);
     setSession(null);
   };
 
-  // Validate restored session token with server (clears only on 401/403, keeps if offline)
+  // Validate active in-memory session token with server
   useEffect(() => {
     if (!session?.token) return;
     let cancelled = false;
@@ -201,7 +266,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        // Offline / network error: preserve cached session
+        // Offline / network error: preserve active memory session
       });
     return () => {
       cancelled = true;
@@ -233,24 +298,77 @@ export default function App() {
     setExpanded((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
+  const handleSelectPage = (key: string) => {
+    setActivePage(key);
+    setMobileMenuOpen(false);
+  };
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <span>📦 GESTION STOCK</span>
-          <select
-            className="select"
-            style={{ padding: '3px 6px', fontSize: 11 }}
-            value={themeKey}
-            onChange={(e) => setThemeKey(e.target.value as ThemeKey)}
-            title="Changer le thème"
+      <header className="mobile-topbar no-print">
+        <div className="mobile-topbar-left">
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Ouvrir le menu de navigation"
           >
-            {(Object.keys(THEMES) as ThemeKey[]).map((k) => (
-              <option key={k} value={k}>
-                {THEMES[k].emoji} {THEMES[k].name}
-              </option>
-            ))}
-          </select>
+            <Menu size={20} />
+          </button>
+          <span className="mobile-topbar-title">{activeItemLabel}</span>
+        </div>
+        <select
+          className="select"
+          style={{ padding: '4px 8px', fontSize: 11 }}
+          value={themeKey}
+          onChange={(e) => setThemeKey(e.target.value as ThemeKey)}
+          aria-label="Thème d'affichage"
+        >
+          {(Object.keys(THEMES) as ThemeKey[]).map((k) => (
+            <option key={k} value={k}>
+              {THEMES[k].name}
+            </option>
+          ))}
+        </select>
+      </header>
+
+      {mobileMenuOpen && (
+        <div
+          className="sidebar-backdrop no-print"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
+        <div className="sidebar-brand">
+          <span className="brand-mark">
+            <Package size={18} strokeWidth={2.2} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <span>GESTION STOCK</span>
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <select
+              className="select"
+              style={{ padding: '3px 6px', fontSize: 11 }}
+              value={themeKey}
+              onChange={(e) => setThemeKey(e.target.value as ThemeKey)}
+              title="Changer le thème"
+            >
+              {(Object.keys(THEMES) as ThemeKey[]).map((k) => (
+                <option key={k} value={k}>
+                  {THEMES[k].name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="sidebar-close-btn"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Fermer le menu"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <nav className="sidebar-nav">
@@ -267,31 +385,38 @@ export default function App() {
                   className="nav-section-btn"
                   onClick={() => toggleGroup(group.section)}
                 >
-                  <span>{isOpen ? '▾' : '▸'}</span>
+                  {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   <span>{group.section}</span>
                 </button>
                 {isOpen &&
-                  visibleItems.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className={`nav-item-btn ${
-                        activePage === item.key ? 'active' : ''
-                      }`}
-                      onClick={() => setActivePage(item.key)}
-                    >
-                      <span>
-                        {item.icon} {item.label}
-                      </span>
-                    </button>
-                  ))}
+                  visibleItems.map((item) => {
+                    const IconComp = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`nav-item-btn ${
+                          activePage === item.key ? 'active' : ''
+                        }`}
+                        onClick={() => handleSelectPage(item.key)}
+                      >
+                        <span className="nav-item-label">
+                          <IconComp size={15} strokeWidth={2} style={{ flexShrink: 0 }} />
+                          <span>{item.label}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
               </div>
             );
           })}
         </nav>
 
         <div className="sidebar-footer">
-          <div style={{ fontWeight: 700 }}>👤 {session.nom_complet}</div>
+          <div className="icon-inline" style={{ fontWeight: 700, marginBottom: 3 }}>
+            <User size={14} />
+            <span>{session.nom_complet}</span>
+          </div>
           <div style={{ color: 'var(--muted)', marginBottom: 8 }}>
             Rôle : {session.role}
           </div>
@@ -304,7 +429,8 @@ export default function App() {
             style={{ width: '100%', justifyContent: 'center' }}
             onClick={handleLogout}
           >
-            🚪 Déconnexion
+            <LogOut size={14} />
+            <span>Déconnexion</span>
           </button>
         </div>
       </aside>
@@ -314,7 +440,7 @@ export default function App() {
           pageKey={activePage}
           token={session.token}
           userRole={session.role}
-          onNavigate={setActivePage}
+          onNavigate={handleSelectPage}
           themeKey={themeKey}
           onChangeTheme={setThemeKey}
         />

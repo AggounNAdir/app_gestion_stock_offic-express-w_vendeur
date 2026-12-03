@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Monitor, Smartphone, WifiOff } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -100,7 +101,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({
         }}
         title={`Installer ${appLabel} en fenêtre autonome`}
       >
-        {isBureauPath ? '🖥️ Installer App Bureau' : '📲 Installer Portail Client'}
+        {isBureauPath ? <Monitor size={14} /> : <Smartphone size={14} />}
+        <span>{isBureauPath ? 'Installer App Bureau' : 'Installer Portail Client'}</span>
       </button>
 
       {showGuide && (
@@ -212,9 +214,13 @@ export const OfflineIndicator: React.FC = () => {
         fontSize: 12,
         fontWeight: 600,
         boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
       }}
     >
-      Hors ligne — reconnexion au serveur en attente
+      <WifiOff size={14} />
+      <span>Hors ligne — reconnexion au serveur en attente</span>
     </div>
   );
 };

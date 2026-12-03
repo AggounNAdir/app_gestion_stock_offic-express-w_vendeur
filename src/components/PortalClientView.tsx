@@ -1,4 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  CheckCircle2,
+  Globe,
+  Inbox,
+  LogOut,
+  Menu,
+  Package,
+  Receipt,
+  X,
+} from 'lucide-react';
 import { apiFetch, fmtDA } from '../api.ts';
 
 interface ClientProfile {
@@ -61,6 +72,16 @@ export function PortalClientView({
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   const loadAll = async () => {
     try {
@@ -131,36 +152,104 @@ export function PortalClientView({
     }
   };
 
+  const sectionTitle =
+    section === 'catalogue'
+      ? 'Catalogue'
+      : section === 'commandes'
+      ? 'Mes Commandes'
+      : section === 'factures'
+      ? 'Mes Factures'
+      : 'Situation';
+
+  const selectSection = (next: 'catalogue' | 'commandes' | 'factures' | 'situation') => {
+    setSection(next);
+    setMobileMenuOpen(false);
+  };
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <header className="mobile-topbar no-print">
+        <div className="mobile-topbar-left">
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Ouvrir le menu portail"
+          >
+            <Menu size={20} />
+          </button>
+          <span className="mobile-topbar-title">Portail Client · {sectionTitle}</span>
+        </div>
+        {profile && (
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--orange)', whiteSpace: 'nowrap' }}>
+            {fmtDA(profile.solde)}
+          </span>
+        )}
+      </header>
+
+      {mobileMenuOpen && (
+        <div
+          className="sidebar-backdrop no-print"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
-          <span>🌐 PORTAIL CLIENT</span>
+          <span className="brand-mark">
+            <Globe size={18} strokeWidth={2.2} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <span>PORTAIL CLIENT</span>
+          </span>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Fermer le menu"
+          >
+            <X size={18} />
+          </button>
         </div>
         <div className="sidebar-nav">
           <button
+            type="button"
             className={`nav-item-btn ${section === 'catalogue' ? 'active' : ''}`}
-            onClick={() => setSection('catalogue')}
+            onClick={() => selectSection('catalogue')}
           >
-            📦 Catalogue &amp; Commande
+            <span className="nav-item-label">
+              <Package size={15} />
+              <span>Catalogue &amp; Commande</span>
+            </span>
           </button>
           <button
+            type="button"
             className={`nav-item-btn ${section === 'commandes' ? 'active' : ''}`}
-            onClick={() => setSection('commandes')}
+            onClick={() => selectSection('commandes')}
           >
-            📩 Mes Commandes ({commandes.length})
+            <span className="nav-item-label">
+              <Inbox size={15} />
+              <span>Mes Commandes ({commandes.length})</span>
+            </span>
           </button>
           <button
+            type="button"
             className={`nav-item-btn ${section === 'factures' ? 'active' : ''}`}
-            onClick={() => setSection('factures')}
+            onClick={() => selectSection('factures')}
           >
-            🧾 Mes Factures ({factures.length})
+            <span className="nav-item-label">
+              <Receipt size={15} />
+              <span>Mes Factures ({factures.length})</span>
+            </span>
           </button>
           <button
+            type="button"
             className={`nav-item-btn ${section === 'situation' ? 'active' : ''}`}
-            onClick={() => setSection('situation')}
+            onClick={() => selectSection('situation')}
           >
-            📊 Situation de Compte
+            <span className="nav-item-label">
+              <BarChart3 size={15} />
+              <span>Situation de Compte</span>
+            </span>
           </button>
         </div>
         <div className="sidebar-footer">
@@ -186,8 +275,14 @@ export function PortalClientView({
               })()}
             </div>
           )}
-          <button className="btn btn-red" style={{ width: '100%' }} onClick={onLogout}>
-            🚪 Déconnexion
+          <button
+            type="button"
+            className="btn btn-red"
+            style={{ width: '100%', justifyContent: 'center' }}
+            onClick={onLogout}
+          >
+            <LogOut size={14} />
+            <span>Déconnexion</span>
           </button>
         </div>
       </aside>
@@ -200,7 +295,10 @@ export function PortalClientView({
           <>
             <div className="page-header">
               <div>
-                <h2 className="page-title">📦 Catalogue Tarifs Personnalisés</h2>
+                <h2 className="page-title">
+                  <Package size={20} />
+                  <span>Catalogue Tarifs Personnalisés</span>
+                </h2>
                 <p className="page-subtitle">
                   Les prix affichés incluent automatiquement votre niveau et vos prix spéciaux
                 </p>
@@ -223,15 +321,16 @@ export function PortalClientView({
                     {Object.keys(panier).length} produit(s) — Total estimé :{' '}
                     <strong style={{ color: 'var(--green)' }}>{fmtDA(totalPanier)}</strong>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                     <input
                       className="input"
                       placeholder="Observations livraison..."
                       value={obs}
                       onChange={(e) => setObs(e.target.value)}
                     />
-                    <button className="btn btn-green" onClick={passerCommande}>
-                      ✔ Envoyer la commande
+                    <button type="button" className="btn btn-green" onClick={passerCommande}>
+                      <CheckCircle2 size={15} />
+                      <span>Envoyer la commande</span>
                     </button>
                   </div>
                 </div>
@@ -311,7 +410,10 @@ export function PortalClientView({
         {section === 'commandes' && (
           <>
             <div className="page-header">
-              <h2 className="page-title">📩 Mes Commandes Portail</h2>
+              <h2 className="page-title">
+                <Inbox size={20} />
+                <span>Mes Commandes Portail</span>
+              </h2>
             </div>
             <div className="table-wrap">
               <table>
@@ -355,7 +457,10 @@ export function PortalClientView({
         {section === 'factures' && (
           <>
             <div className="page-header">
-              <h2 className="page-title">🧾 Mes Factures</h2>
+              <h2 className="page-title">
+                <Receipt size={20} />
+                <span>Mes Factures</span>
+              </h2>
             </div>
             <div className="table-wrap">
               <table>
@@ -391,7 +496,10 @@ export function PortalClientView({
         {section === 'situation' && situation && (
           <>
             <div className="page-header">
-              <h2 className="page-title">📊 Relevé de Situation</h2>
+              <h2 className="page-title">
+                <BarChart3 size={20} />
+                <span>Relevé de Situation</span>
+              </h2>
               <div className="badge badge-orange" style={{ fontSize: 14, padding: '6px 12px' }}>
                 Solde Final : {fmtDA(situation.solde_final)}
               </div>
